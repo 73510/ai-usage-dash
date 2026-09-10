@@ -1,0 +1,18 @@
+# 개인 데이터 — 절대 커밋 금지
+# accounts.json 은 계정 경로가, data/ 는 이메일과 사용량 수치가 들어있다.
+accounts.json
+data/
+
+# 자격증명이 실수로 들어올 만한 것들
+*.key
+*.pem
+.env
+.env.*
+.secrets/
+.credentials.json
+auth.json
+
+__pycache__/
+*.pyc
+*.pyo
+.venv/

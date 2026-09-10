@@ -1,0 +1,69 @@
+{
+  "_comment": [
+    "accounts.json 의 전체 옵션 예시. 실제 파일은 `python collect.py --init` 이 만든다.",
+    "비밀키는 여기 적지 말고 api_key_env 로 환경변수 이름만 넘길 것.",
+    "경로는 ~ 를 쓸 수 있고, Windows 절대경로는 백슬래시를 두 번 써야 한다 (JSON 이스케이프)."
+  ],
+  "settings": {
+    "since_days": 30,
+    "keep_history": true,
+    "quota_stale_after_minutes": 180
+  },
+  "accounts": [
+    {
+      "id": "claude-main",
+      "label": "Claude Max (본계정)",
+      "provider": "anthropic",
+      "kind": "subscription",
+      "note": "기본 프로필. claude_local 은 토큰 집계, claude_oauth 는 실시간 한도.",
+      "sources": [
+        { "type": "claude_local", "claude_config_dir": "~/.claude" },
+        { "type": "claude_oauth", "claude_config_dir": "~/.claude" }
+      ]
+    },
+    {
+      "id": "claude-work",
+      "label": "Claude Max (업무용)",
+      "provider": "anthropic",
+      "kind": "subscription",
+      "sources": [
+        { "type": "claude_local", "claude_config_dir": "~/.claude-work" },
+        { "type": "claude_oauth", "claude_config_dir": "~/.claude-work" }
+      ]
+    },
+    {
+      "id": "codex-main",
+      "label": "Codex (ChatGPT Pro)",
+      "provider": "openai",
+      "kind": "subscription",
+      "sources": [
+        { "type": "codex_local", "codex_home": "~/.codex" },
+        {
+          "type": "codex_appserver",
+          "codex_home": "~/.codex",
+          "codex_bin": null
+        }
+      ]
+    },
+    {
+      "id": "anthropic-api",
+      "label": "Anthropic API (org)",
+      "provider": "anthropic",
+      "kind": "api",
+      "budget_usd": 200,
+      "sources": [
+        { "type": "anthropic_admin", "api_key_env": "ANTHROPIC_ADMIN_KEY" }
+      ]
+    },
+    {
+      "id": "openai-api",
+      "label": "OpenAI API (org)",
+      "provider": "openai",
+      "kind": "api",
+      "budget_usd": 100,
+      "sources": [
+        { "type": "openai_admin", "api_key_file": "~/.secrets/openai-admin.key" }
+      ]
+    }
+  ]
+}

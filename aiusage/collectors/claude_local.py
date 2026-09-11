@@ -7,11 +7,11 @@ That gives exact token counts. It does NOT carry a running quota percentage --
 """
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from pathlib import Path
 
 from .. import pricing
+from ..claude_auth import read_credentials
 from ..util import (
     add_totals,
     blank_totals,
@@ -28,11 +28,10 @@ SYNTHETIC_MODELS = {"<synthetic>", "", None}
 
 
 def _identity(config_dir: Path) -> dict:
-    """Plan/tier labels live in .credentials.json next to the tokens. We read neither token."""
+    """Return non-secret plan/tier labels from Claude's credential store."""
     info = {}
-    try:
-        raw = json.loads((config_dir / ".credentials.json").read_text(encoding="utf-8"))
-    except Exception:
+    raw, _store, error = read_credentials(config_dir)
+    if error:
         return info
     oauth = raw.get("claudeAiOauth") or {}
     if oauth.get("subscriptionType"):

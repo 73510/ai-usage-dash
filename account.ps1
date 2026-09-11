@@ -215,6 +215,21 @@ switch ($Command) {
     }
     if (-not $ok) { Write-Host "취소했습니다." -ForegroundColor Green; break }
 
+    # macOS Claude Code keeps this profile's credential outside the directory in
+    # Keychain. Ask the CLI to remove it before deleting the local history.
+    if ($who) {
+      try {
+        if ($Tool -eq 'claude') {
+          Invoke-WithProfile -Tool claude -Dir $dir -Arguments @('auth', 'logout')
+        }
+        else {
+          Invoke-WithProfile -Tool codex -Dir $dir -Arguments @('logout')
+        }
+      }
+      catch {
+        Write-Host "경고: CLI 로그아웃에 실패했습니다: $_" -ForegroundColor Yellow
+      }
+    }
     Remove-Item -Recurse -Force $dir
     Write-Host "지웠습니다: $dir" -ForegroundColor Green
     Write-Host "`n대시보드에서 제거 중..." -ForegroundColor Cyan

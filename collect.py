@@ -40,7 +40,7 @@ def do_which_codex() -> int:
     return 0
 
 
-def _claude_email(config_dir: Path) -> str | None:
+def _claude_status(config_dir: Path) -> dict:
     """Ask the CLI who is logged into a profile. Slow-ish, so listing-only.
 
     The default profile must run with CLAUDE_CONFIG_DIR unset: setting it to ~/.claude
@@ -50,7 +50,8 @@ def _claude_email(config_dir: Path) -> str | None:
     import subprocess
 
     env = dict(os.environ)
-    if config_dir.name != ".claude":
+    default_dir = (Path.home() / ".claude").absolute()
+    if config_dir.expanduser().absolute() != default_dir:
         env["CLAUDE_CONFIG_DIR"] = str(config_dir)
     else:
         env.pop("CLAUDE_CONFIG_DIR", None)
@@ -61,10 +62,11 @@ def _claude_email(config_dir: Path) -> str | None:
         )
         start = done.stdout.find("{")
         if start < 0:
-            return None
-        return (json.loads(done.stdout[start:]) or {}).get("email")
+            return {}
+        status = json.loads(done.stdout[start:]) or {}
+        return status if isinstance(status, dict) else {}
     except Exception:
-        return None
+        return {}
 
 
 def do_whoami(directory: str) -> int:
@@ -80,14 +82,21 @@ def do_whoami(directory: str) -> int:
     if not path.is_dir():
         return 1
 
-    if (path / "auth.json").is_file():
+    if (path / "auth.json").is_file() or path.name.startswith(".codex"):
         info = codex_identity(path)
         who = info.get("email")
         plan = info.get("chatgpt_plan_type") or info.get("plan_type") or ""
-    elif (path / ".credentials.json").is_file():
+    elif (
+        (path / ".credentials.json").is_file()
+        or (path / "projects").is_dir()
+        or path.name.startswith(".claude")
+    ):
         info = claude_identity(path)
-        who = _claude_email(path) or "(이메일 확인 불가)"
-        plan = info.get("subscription_type") or ""
+        status = _claude_status(path)
+        if not status.get("loggedIn") and not info:
+            return 1
+        who = status.get("email") or "(이메일 확인 불가)"
+        plan = status.get("subscriptionType") or info.get("subscription_type") or ""
     else:
         return 1
 
@@ -121,16 +130,20 @@ def do_list_profiles() -> int:
             if not directory.is_dir():
                 continue
             info = identify(directory)
-            logged_in = bool(info)
+            status = _claude_status(directory) if tool == "claude" else {}
+            logged_in = bool(info) or bool(status.get("loggedIn"))
             # Claude's credentials file carries no email, but `claude auth status` does,
             # and knowing which login is which is the whole point of this listing.
-            who = info.get("email") or (
-                _claude_email(directory) if tool == "claude" else None
-            ) or ("(로그인됨)" if logged_in else "")
+            who = (
+                info.get("email")
+                or status.get("email")
+                or ("(로그인됨)" if logged_in else "")
+            )
             plan = (
                 info.get("plan_type")
                 or info.get("chatgpt_plan_type")
                 or info.get("subscription_type")
+                or status.get("subscriptionType")
                 or ""
             )
             rows.append({
@@ -161,7 +174,8 @@ def do_list_profiles() -> int:
         mark = "예" if row["tracked"] else "아니오 (--init 필요)"
         print(f"{row['tool']:<7} {row['name']:<20} {str(row['who'])[:33]:<34} {row['plan']:<8} {mark}")
     print()
-    print("계정 추가:  .\\account.ps1 add claude <이름>   /   .\\account.ps1 add codex <이름>")
+    helper = ".\\account.ps1" if os.name == "nt" else "./account.sh"
+    print(f"계정 추가:  {helper} add claude <이름>   /   {helper} add codex <이름>")
     return 0
 
 

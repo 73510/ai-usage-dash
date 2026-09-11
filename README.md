@@ -3,13 +3,25 @@
 여러 Claude / Codex 계정이 **각자 한도에 얼마나 가까워졌는지**를 한 화면에서 본다.
 의존성 없음 (Python 3.9+ 표준 라이브러리만).
 
-```powershell
-cd C:\path\to\ai-usage-dashboard
-python collect.py --init    # 이 PC의 계정 자동 탐지 -> accounts.json
-python serve.py             # 조회 + 브라우저 열기 (http://127.0.0.1:8787)
+macOS / Linux:
+
+```bash
+cd /path/to/ai-usage-dashboard
+chmod +x run.sh account.sh
+python3 collect.py --init   # 이 컴퓨터의 계정 자동 탐지 -> accounts.json
+./run.sh                    # 조회 + 브라우저 열기 (http://127.0.0.1:8787)
 ```
 
-터미널만 쓰려면 `python collect.py --print`.
+Windows:
+
+```powershell
+cd C:\path\to\ai-usage-dashboard
+python collect.py --init
+.\run.bat
+```
+
+터미널만 쓰려면 macOS/Linux는 `python3 collect.py --print`, Windows는
+`python collect.py --print`.
 
 ---
 
@@ -60,7 +72,20 @@ PATH에서 찾고, 없으면 VS Code / Cursor의 ChatGPT 확장 안에 있는 �
 
 ## 계정 여러 개 붙이기
 
-`account.ps1` 이 전부 해준다.
+운영체제에 맞는 계정 도우미가 전부 해준다.
+
+macOS / Linux:
+
+```bash
+./account.sh add claude work     # ~/.claude-work 만들고 → 브라우저 로그인 → 대시보드 자동 등록
+./account.sh add codex alt       # ~/.codex-alt 로 같은 것
+./account.sh list                # 어느 프로필에 어느 계정이 로그인돼 있는지
+./account.sh run claude work     # 그 계정으로 claude 실행
+./account.sh run codex alt exec "안녕"
+./account.sh install-profile     # ~/.zshrc 또는 bash 설정에 cc / cx / usage 함수 등록
+```
+
+Windows PowerShell:
 
 ```powershell
 .\account.ps1 add claude work     # ~/.claude-work 만들고 → 브라우저 로그인 → 대시보드 자동 등록
@@ -71,7 +96,15 @@ PATH에서 찾고, 없으면 VS Code / Cursor의 ChatGPT 확장 안에 있는 �
 .\account.ps1 install-profile     # PowerShell 프로필에 cc / cx / usage 단축 함수 등록
 ```
 
-`install-profile` 후에는 새 창에서 `cc work`, `cx alt`, `usage`, `usage-web` 로 쓴다.
+`install-profile` 후에는 새 셸에서 `cc work`, `cx alt`, `usage`, `usage-web` 로 쓴다.
+
+### macOS Keychain
+
+최신 Claude Code는 macOS에서 OAuth 토큰을 평문 파일이 아니라 로그인 Keychain에
+암호화해 저장한다. 이 대시보드는 Claude Code와 같은 서비스 이름 규칙을 사용해
+기본 계정과 `CLAUDE_CONFIG_DIR`별 추가 계정의 자격증명을 읽는다. 읽은 값은 메모리에서
+한도 조회에만 쓰며 파일, `usage.json`, 로그에 기록하지 않는다. Keychain 접근이 잠겨
+있으면 먼저 macOS에 로그인한 상태에서 `claude auth status`를 한 번 실행한다.
 
 ### 왜 로그인을 계정마다 해야 하나
 
@@ -126,7 +159,15 @@ setx ANTHROPIC_ADMIN_KEY "sk-ant-admin-..."
 setx OPENAI_ADMIN_KEY    "sk-admin-..."
 ```
 
-새 터미널에서 `python collect.py --init --force` 하면 자동으로 추가된다.
+macOS / Linux에서는 현재 셸이나 셸 설정 파일에 `export`한다.
+
+```bash
+export ANTHROPIC_ADMIN_KEY="sk-ant-admin-..."
+export OPENAI_ADMIN_KEY="sk-admin-..."
+```
+
+환경 변수를 반영한 셸에서 `collect.py --init --force`를 다시 실행하면 자동으로 추가된다
+(macOS/Linux는 `python3`, Windows는 `python`).
 `api_key_env` 대신 `api_key_file`(키가 든 파일 경로)도 쓸 수 있다.
 
 ---
@@ -136,6 +177,8 @@ setx OPENAI_ADMIN_KEY    "sk-admin-..."
 ```
 collect.py              조회 실행 (--init / --print / --days N / --probe)
 serve.py                로컬 대시보드 서버 (127.0.0.1 전용)
+run.sh / run.bat        macOS·Linux / Windows 실행 도우미
+account.sh / account.ps1  macOS·Linux / Windows 다중 계정 도우미
 accounts.json           계정 정의 — 직접 편집 가능. 비밀키는 넣지 말 것
 pricing.json            모델별 100만 토큰당 단가 (토큰 상세의 환산 금액용)
 web/index.html          대시보드 UI
@@ -154,7 +197,7 @@ aiusage/collectors/     claude_oauth / codex_appserver / claude_local / codex_lo
 
 ## 자동 갱신
 
-작업 스케줄러에 30분마다 등록:
+Windows 작업 스케줄러에 30분마다 등록:
 
 ```powershell
 schtasks /create /tn "AI usage collect" /sc minute /mo 30 /f `

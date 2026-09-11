@@ -2,7 +2,7 @@
   "_comment": [
     "accounts.json 의 전체 옵션 예시. 실제 파일은 `python collect.py --init` 이 만든다.",
     "비밀키는 여기 적지 말고 api_key_env 로 환경변수 이름만 넘길 것.",
-    "경로는 ~ 를 쓸 수 있고, Windows 절대경로는 백슬래시를 두 번 써야 한다 (JSON 이스케이프)."
+    "경로는 macOS/Linux/Windows 모두 ~ 를 쓸 수 있다. Windows 절대경로는 백슬래시를 두 번 쓴다 (JSON 이스케이프)."
   ],
   "settings": {
     "since_days": 30,

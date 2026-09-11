@@ -18,9 +18,9 @@ It is read-only and touches only the account whose token is on this machine.
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
+from ..claude_auth import read_credentials
 from ..util import blank_totals, expand, http_get_json, iso, now_utc, parse_ts
 
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
@@ -39,26 +39,26 @@ FLAT_WINDOWS = {
 GROUP_LABELS = {"session": "5h", "weekly": "7d"}
 
 
-def _token(config_dir: Path) -> tuple[str | None, str | None]:
-    path = config_dir / ".credentials.json"
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None, f"not logged in: {path} not found"
-    except Exception as exc:
-        return None, f"cannot read {path}: {exc}"
-
+def _token(config_dir: Path) -> tuple[str | None, dict, str | None, str | None]:
+    raw, store, error = read_credentials(config_dir)
+    if error:
+        return None, {}, None, error
     oauth = raw.get("claudeAiOauth") or {}
     token = oauth.get("accessToken")
     if not token:
-        return None, "credentials file has no OAuth access token (API-key login?)"
+        return None, oauth, store, "credentials have no OAuth access token (API-key login?)"
 
     expires = parse_ts((oauth.get("expiresAt") or 0) / 1000 or None)
     if expires and expires <= now_utc():
         # Refreshing here would rotate the token out from under the running CLI,
         # so ask the user to let Claude Code refresh it instead.
-        return None, "OAuth token expired -- run `claude` once with this profile to refresh"
-    return token, None
+        return (
+            None,
+            oauth,
+            store,
+            "OAuth token expired -- run `claude` once with this profile to refresh",
+        )
+    return token, oauth, store, None
 
 
 def _entry(window: str, percent, resets_at, *, severity=None, active=False, note=None) -> dict:
@@ -92,7 +92,13 @@ def collect(account: dict, root: Path, since_days: int) -> dict:
         "meta": {"endpoint": USAGE_URL, "config_dir": str(config_dir)},
     }
 
-    token, error = _token(config_dir)
+    token, oauth, store, error = _token(config_dir)
+    if store:
+        result["meta"]["credential_store"] = store
+    if oauth.get("subscriptionType"):
+        result["identity"]["subscription_type"] = oauth["subscriptionType"]
+    if oauth.get("rateLimitTier"):
+        result["identity"]["rate_limit_tier"] = oauth["rateLimitTier"]
     if error:
         result["errors"].append(error)
         return result

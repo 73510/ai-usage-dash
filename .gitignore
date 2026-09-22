@@ -16,3 +16,6 @@ __pycache__/
 *.pyc
 *.pyo
 .venv/
+
+# Playwright MCP local test artifacts
+.playwright-mcp/

@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -23,6 +24,45 @@ DEFAULT_CONFIG_DIR = Path.home() / ".claude"
 KEYCHAIN_SERVICE = "Claude Code-credentials"
 KEYCHAIN_TIMEOUT = 5
 SAFE_KEYCHAIN_ACCOUNT = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def refresh_credentials(config_dir: Path) -> str | None:
+    """Let the CLI rotate and persist OAuth credentials in its own store."""
+    directory = _normalized_config_dir(config_dir)
+    env = dict(os.environ)
+    if directory == _normalized_config_dir(DEFAULT_CONFIG_DIR):
+        env.pop("CLAUDE_CONFIG_DIR", None)
+    else:
+        env["CLAUDE_CONFIG_DIR"] = str(directory)
+    # Force the stored subscription login rather than an inherited API key/token.
+    for key in (
+        "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+        "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+    ):
+        env.pop(key, None)
+    try:
+        # No project context, hooks, tools, MCP servers, or saved conversation.
+        with tempfile.TemporaryDirectory(prefix="aiusage-refresh-") as cwd:
+            completed = subprocess.run(
+                ["claude", "-p", "Reply only OK.", "--tools", "",
+                 "--setting-sources", "", "--strict-mcp-config",
+                 "--settings", '{"disableAllHooks":true}',
+                 "--no-session-persistence", "--max-turns", "1"],
+                cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=45,
+            )
+    except FileNotFoundError:
+        return "automatic OAuth refresh failed: `claude` not found on PATH"
+    except subprocess.TimeoutExpired:
+        return "automatic OAuth refresh timed out after 45 seconds"
+    except OSError as exc:
+        return f"automatic OAuth refresh failed: {type(exc).__name__}"
+    if completed.returncode:
+        return (f"automatic OAuth refresh failed (CLI exit {completed.returncode}); "
+                "sign in again with this profile if its login has been revoked")
+    return None
 
 
 def _normalized_config_dir(config_dir: Path) -> Path:

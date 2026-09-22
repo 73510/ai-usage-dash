@@ -20,11 +20,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..claude_auth import read_credentials
+from ..claude_auth import read_credentials, refresh_credentials
 from ..util import blank_totals, expand, http_get_json, iso, now_utc, parse_ts
 
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 DEFAULT_CONFIG_DIR = "~/.claude"
+EXPIRED_TOKEN = "OAuth token expired"
 
 # Flat keys, in the order a user cares about, mapped to a short window label.
 FLAT_WINDOWS = {
@@ -50,13 +51,11 @@ def _token(config_dir: Path) -> tuple[str | None, dict, str | None, str | None]:
 
     expires = parse_ts((oauth.get("expiresAt") or 0) / 1000 or None)
     if expires and expires <= now_utc():
-        # Refreshing here would rotate the token out from under the running CLI,
-        # so ask the user to let Claude Code refresh it instead.
         return (
             None,
             oauth,
             store,
-            "OAuth token expired -- run `claude` once with this profile to refresh",
+            EXPIRED_TOKEN,
         )
     return token, oauth, store, None
 
@@ -93,6 +92,13 @@ def collect(account: dict, root: Path, since_days: int) -> dict:
     }
 
     token, oauth, store, error = _token(config_dir)
+    refreshed = False
+    if error == EXPIRED_TOKEN:
+        refreshed = True
+        refresh_error = refresh_credentials(config_dir)
+        token, oauth, store, error = _token(config_dir)
+        if error and refresh_error:
+            error = refresh_error
     if store:
         result["meta"]["credential_store"] = store
     if oauth.get("subscriptionType"):
@@ -112,9 +118,22 @@ def collect(account: dict, root: Path, since_days: int) -> dict:
         },
         timeout=20,
     )
+    if http_error and "401" in http_error and not refreshed:
+        refresh_error = refresh_credentials(config_dir)
+        token, _oauth, _store, token_error = _token(config_dir)
+        if token_error:
+            http_error = refresh_error or token_error
+        else:
+            data, http_error = http_get_json(
+                USAGE_URL,
+                {"Authorization": f"Bearer {token}",
+                 "Content-Type": "application/json",
+                 "User-Agent": "ai-usage-dashboard"},
+                timeout=20,
+            )
     if http_error:
         if "401" in http_error:
-            http_error += " -- run `claude` once with this profile to refresh the login"
+            http_error += " -- automatic refresh did not restore access; sign in again with this profile"
         result["errors"].append(http_error)
         return result
 

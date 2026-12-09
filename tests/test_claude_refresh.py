@@ -102,6 +102,29 @@ class CollectorRefreshTests(unittest.TestCase):
         self.refresh.assert_called_once()
         self.assertEqual(self.http.call_count, 1)
 
+    def test_cleared_tokens_report_signed_out_profile(self):
+        blanked = {"accessToken": "", "refreshToken": "", "expiresAt": 0, "subscriptionType": "max"}
+        self.read.return_value = {"claudeAiOauth": blanked}, "test", None
+        profile = Path.home() / ".claude-work"
+        result = claude_oauth.collect({"claude_config_dir": str(profile)}, Path.cwd(), 30)
+        self.assertFalse(result["ok"])
+        self.assertIn("signed out", result["errors"][0])
+        self.assertIn(f"CLAUDE_CONFIG_DIR={profile}", result["errors"][0])
+        self.assertNotIn("API-key", result["errors"][0])
+        self.assertEqual(result["identity"]["subscription_type"], "max")
+        self.refresh.assert_not_called()
+        self.http.assert_not_called()
+
+    def test_default_profile_signed_out_needs_no_config_dir(self):
+        self.read.return_value = {"claudeAiOauth": {"accessToken": "", "subscriptionType": "team"}}, "test", None
+        error = self.collect()["errors"][0]
+        self.assertIn("`claude auth login`", error)
+        self.assertNotIn("CLAUDE_CONFIG_DIR", error)
+
+    def test_missing_oauth_block_still_suggests_api_key_login(self):
+        self.read.return_value = {}, "test", None
+        self.assertIn("API-key", self.collect()["errors"][0])
+
     def test_other_http_errors_do_not_launch_cli(self):
         self.read.return_value = self.credential()
         self.http.return_value = None, "HTTP 429"

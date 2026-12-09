@@ -23,6 +23,7 @@ import threading
 from pathlib import Path
 
 from ..util import blank_totals, expand, iso, now_utc
+from ..process import cli_command
 
 DEFAULT_CODEX_HOME = "~/.codex"
 RPC_TIMEOUT = 60
@@ -70,9 +71,10 @@ def _rpc(binary: Path, codex_home: Path) -> tuple[dict | None, str | None]:
     env["CODEX_HOME"] = str(codex_home)
     try:
         proc = subprocess.Popen(
-            [str(binary), "app-server"],
+            cli_command([str(binary), "app-server"]),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", env=env, bufsize=1,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
         )
     except Exception as exc:
         return None, f"cannot start codex app-server: {type(exc).__name__}: {exc}"

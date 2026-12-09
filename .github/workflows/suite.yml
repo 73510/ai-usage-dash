@@ -1,0 +1,127 @@
+name: Integrated app packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        type: choice
+        options: [all, windows, macos]
+        default: all
+  workflow_call:
+    inputs:
+      scope:
+        type: string
+        default: all
+      release:
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - 'suite.py'
+      - 'aiusage/**'
+      - 'desktop.py'
+      - 'serve.py'
+      - 'web/**'
+      - 'router_engine/**'
+      - 'tools/build_suite.py'
+      - 'packaging/suite/**'
+      - '.github/workflows/suite.yml'
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  AIUD_SIGNED_RELEASE: ${{ inputs.release || false }}
+
+jobs:
+  windows:
+    if: (inputs.scope || 'all') != 'macos'
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      AIUD_WINDOWS_CERT_SHA1: ${{ secrets.AIUD_WINDOWS_CERT_SHA1 }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: NSIS
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - shell: pwsh
+        run: |
+          $Arguments = @('tools/build_suite.py', '--arch', '${{ matrix.arch }}')
+          if ($env:AIUD_SIGNED_RELEASE -eq 'true') { $Arguments += '--release' }
+          python @Arguments
+          if ($LASTEXITCODE -ne 0) { throw 'Bundle build failed.' }
+      - name: Verify using bundled Python and gateway
+        shell: pwsh
+        run: |
+          $Package = "dist/suite-windows-${{ matrix.arch }}/AIUsageDash"
+          & "$Package/runtime/python/python.exe" -c 'import sys; print("Embedded executable:", sys.executable); print("Embedded paths:", sys.path); import desktop, serve, aiusage; print("Embedded imports:", desktop.__file__)'
+          if ($LASTEXITCODE -ne 0) { throw 'Isolated embedded Python imports failed.' }
+          & "$Package/runtime/python/python.exe" -c 'import sys, unittest, suite, desktop; result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover("tests")); sys.exit(not result.wasSuccessful())'
+          if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
+          python tools/verify_suite.py $Package
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged smoke failed.' }
+          foreach ($File in @("$Package/install.ps1", "$Package/uninstall.ps1", "$Package/tray.ps1")) {
+            $Tokens=$null; $Errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $File), [ref]$Tokens, [ref]$Errors) | Out-Null
+            if ($Errors.Count) { throw $Errors[0] }
+          }
+          & packaging/suite/test-installer.ps1
+      - name: Native install, identical reinstall and uninstall
+        shell: pwsh
+        run: |
+          $Installer = Get-ChildItem 'dist/*-${{ matrix.arch }}-Setup.exe' | Select-Object -First 1
+          & packaging/suite/test-native-install.ps1 -Installer $Installer.FullName
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AIUsageDash-windows-${{ matrix.arch }}
+          path: |
+            dist/*Setup.exe
+            dist/*Setup.exe.sha256
+          archive: true
+
+  macos:
+    if: (inputs.scope || 'all') != 'windows'
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    env:
+      AIUD_MACOS_SIGNING_IDENTITY: ${{ secrets.AIUD_MACOS_SIGNING_IDENTITY }}
+      AIUD_NOTARY_KEYCHAIN_PROFILE: ${{ secrets.AIUD_NOTARY_KEYCHAIN_PROFILE }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m venv .venv
+      - run: .venv/bin/python -m pip install -r requirements-desktop.txt
+      - shell: bash
+        run: |
+          args=(tools/build_suite.py --mac)
+          [[ "$AIUD_SIGNED_RELEASE" != true ]] || args+=(--release)
+          .venv/bin/python "${args[@]}"
+      - run: .venv/bin/python tools/verify_suite.py 'dist/AI Usage Dash.app'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AIUsageDash-${{ matrix.runner }}
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256
+          archive: true

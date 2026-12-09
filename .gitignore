@@ -6,6 +6,10 @@ data/
 # 자격증명이 실수로 들어올 만한 것들
 *.key
 *.pem
+*.p12
+*.pfx
+*.p8
+*.keychain-db
 .env
 .env.*
 .secrets/
@@ -19,3 +23,9 @@ __pycache__/
 
 # Playwright MCP local test artifacts
 .playwright-mcp/
+build/
+dist/
+.test-artifacts/
+.build-cache/
+router_engine/bin/
+router_engine/runtime/

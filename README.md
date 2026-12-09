@@ -1,7 +1,105 @@
 # AI 구독 한도 대시보드
 
+## 2.0.3 통합 앱: 대시보드와 자동 계정 전환
+
+새 통합 배포본은 대시보드·로그인 관리·30분 사용량 조회·Claude/Codex 라우터를 함께 포함합니다.
+**자동 계정 전환**에서 사용할 확장을 연결하고 IDE를 한 번 새로고침하면 됩니다.
+창을 닫아도 엔진은 유지되고 로그인 시 자동 시작합니다. 메뉴바/트레이에서 연결 원복 후 종료할 수 있습니다.
+기존 계정·이력·대화·라우터 설정은 보존합니다. 신규 배포에는 개인 데이터를 포함하지 않습니다.
+
+Windows는 아키텍처별 **Setup.exe**, macOS는 **DMG**입니다.
+사용법과 통합 빌드는 [통합 앱 안내](packaging/suite/README.md)를 참고하세요.
+[2.0.3 검수 기록](docs/verification-2.0.3.md)에 실행 환경과 미검증 범위를 기록했습니다. 현재 빌드는 서명·공증이 없는 프리뷰이며, Actions의 Artifacts에서 받을 수 있습니다.
+
+## 데스크톱 앱 (Windows · macOS)
+
+앱을 열면 저장된 사용량이 먼저 표시되고 조회 예약에 따라 갱신한다. 통합 앱은 창을 닫아도 백그라운드 엔진을 유지한다.
+다시 실행하면 이미 열린 앱 창을 앞으로 가져온다.
+계정 카드는 **2열 × 2행**으로 배치해 기본 앱 창에서 4개 계정을 한 번에 확인할 수 있다.
+창 높이가 낮으면 간격을 줄이며, 폭이 좁은 창에서는 한 열로 바뀐다.
+
+### 설치하기
+
+Python이나 Git은 필요 없다. 앱에 Python 런타임이 들어 있다.
+사용하려는 서비스의 **Claude Code / Codex CLI**만 미리 설치해 둔다 — 로그인과 한도 조회에 쓴다.
+Codex는 PATH뿐 아니라 VS Code/Cursor의 ChatGPT 확장에 포함된 실행 파일도 찾는다.
+
+프리뷰는 [검증된 Actions 실행](https://github.com/SNU-Formula/ai-usage-dash/actions/runs/41764268560)의 Artifacts에서 OS에 맞는 파일을 받는다. 정식 서명 릴리스는 **Releases**에 게시한다.
+
+| OS | 파일 | 설치 |
+|---|---|---|
+| Windows Intel/AMD | `AIUsageDash-<버전>-windows-x64-Setup.exe` | 설치 파일 실행 |
+| Windows ARM64 | `AIUsageDash-<버전>-windows-arm64-Setup.exe` | 설치 파일 실행 |
+| macOS Apple Silicon (M1 이후) | `AIUsageDash-<버전>-macos-arm64.dmg` | 열기 → **AI Usage Dash**를 Applications로 드래그 |
+| macOS Intel | `AIUsageDash-<버전>-macos-intel.dmg` | 위와 같음 |
+
+**Windows**: 관리자 권한 없이 `%LOCALAPPDATA%\Programs\AIUsageDash`에 설치되고, 바탕화면·시작 메뉴
+바로가기와 설치된 앱 목록에 등록된 뒤 앱이 열린다. 기본 설치된 Microsoft Edge의 독립 앱 창을 사용한다.
+프리뷰 설치 파일에는 신뢰된 게시자 서명이 없다.
+
+**macOS**: 코드 서명이 없는 빌드라 처음 열 때 "확인할 수 없음" 경고가 나온다. **완료**를 누르고
+**시스템 설정 → 개인정보 보호 및 보안** 아래쪽의 **그래도 열기**를 누르면 이후로는 바로 열린다.
+또는 터미널에서 `xattr -dr com.apple.quarantine "/Applications/AI Usage Dash.app"` 실행 후 연다.
+Claude 계정을 조회할 때 `security`의 Keychain 접근 확인 창이 뜨면 **허용**한다.
+Finder에서 연 앱도 터미널과 같은 PATH로 `claude`/`codex`를 찾는다(로그인 셸의 PATH를 읽는다).
+
+### 계정 추가·제거
+
+상단 **계정 관리**에서 다음 작업을 할 수 있다.
+
+- **새 계정 로그인**: Claude/Codex 선택 → 프로필 이름 입력 → 로그인 링크 복사 → 원하는 계정의 브라우저 창에 붙여넣기 → 자동 등록.
+- **기존 계정 가져오기**: 이 PC의 기존 CLI 프로필을 선택해 추가.
+- **이름 변경 / 제거**: 표시 이름 변경 또는 대시보드 목록에서 제거. 통합 앱은 자동 라우팅에서도 해당 계정을 제외하며 CLI 로그인과 대화 기록은 보존된다.
+- **다시 로그인**: 로그인이 만료된 계정 카드 또는 등록된 계정 목록에서 시작한다. 기존 프로필로 로그인하며 계정을 중복 추가하지 않는다.
+
+로그인 시작 시 브라우저를 자동으로 열지 않는다. **로그인 링크 복사**를 누르거나 주소를 직접 선택·복사해,
+원하는 계정으로 로그인된 브라우저 창의 주소창에 붙여넣는다.
+Claude 로그인 후 브라우저에 인증 코드가 표시되면 앱의 **인증 코드** 입력란에 붙여넣어 제출한다.
+Codex는 브라우저에서 로그인 링크를 연 뒤 앱에 표시된 **일회용 코드**를 브라우저에 입력한다.
+로그인 완료 시 갱신을 예약한다. 해당 프로필의 마지막 조회 후 30분이 지나지 않았다면 예약 시각까지 기다린다.
+
+앱의 설정·사용량 저장 위치는 Windows `%LOCALAPPDATA%\AIUsageDash`,
+macOS `~/Library/Application Support/AIUsageDash`이며, 소스 폴더의 `accounts.json`과는 별도로 관리된다.
+처음 실행할 때 CLI 프로필을 자동으로 찾는다. 프로필이 없다면 **계정 관리 → 새 계정 로그인**에서 시작하면 된다.
+개인 계정 파일과 사용량 이력은 배포 파일에 포함하지 않는다.
+
+### 업데이트·제거
+
+- **업데이트**: 진행 중인 IDE 요청이 끝난 뒤 Windows는 새 Setup.exe를 실행한다. macOS는 메뉴바에서 **업데이트를 위해 종료 (연결 유지)**를 누른 뒤 새 앱으로 교체한다. 계정 설정과 사용량 이력은 유지된다.
+- **제거**: Windows는 설정의 **설치된 앱 → AI Usage Dash → 제거**, macOS는 메뉴바에서 연결 원복 후 종료하고 앱을 삭제한다.
+  계정 설정·로그인·대화 기록은 보존된다.
+
+### 실행 문제 확인
+
+- Windows 설치 실패 시 저장 위치의 `install.log`를 확인한다. 기존 설치가 있으면 이전 버전 복구를 시도한다.
+- 앱 화면이 열리지 않으면 `desktop.log`를 확인한다(위 저장 위치). Windows는 Microsoft Edge 설치 상태도 확인한다.
+- 계정 추가에서 CLI를 찾지 못하면 해당 Claude Code/Codex 설치를 확인한 뒤 앱을 다시 연다.
+
+### 소스에서 빌드·검증
+
+통합 앱은 [빌드 안내](packaging/suite/README.md#빌드와-검증)를 따른다.
+macOS는 `python tools/build_suite.py --mac`, Windows는 `python tools/build_suite.py --arch all`을 사용한다.
+Python 3.13과 OS별 빌드 의존성이 필요하며 Windows 설치 파일에는 Python·Node 런타임을 포함한다.
+이전 `AIUsageDash.spec`와 ZIP 설치 스크립트는 대시보드 단독 배포용이다.
+
+검증: `python -m unittest discover -s tests -v`. 패키지 검사는 `python tools/verify_suite.py <패키지 경로>`이며,
+임시 계정 저장소와 공급자 없는 게이트웨이에서 40MiB 요청·프로세스 수명·트레이를 확인한다.
+UI 검사는 개발 환경에 Playwright를 설치한 뒤 `python tests/ui_smoke.py`와 `python tests/suite_ui_smoke.py`로 실행한다.
+
+### 릴리스 만들기 (관리자용)
+
+`.github/workflows/release.yml`은 Windows x64·ARM64 Setup.exe와 macOS Apple Silicon·Intel DMG를 빌드한다.
+수동 실행은 프리뷰 파일을 Artifacts에 보관한다. `v<버전>` 태그 배포는 인증서·신뢰된 서명·Apple 공증 검증과
+네 환경의 패키지 검사를 통과해야 Releases에 게시한다. 현재 프리뷰를 정식 서명 릴리스로 간주하지 않는다.
+
+## 스크립트로 실행
+
 여러 Claude / Codex 계정이 **각자 한도에 얼마나 가까워졌는지**를 한 화면에서 본다.
 의존성 없음 (Python 3.9+ 표준 라이브러리만).
+
+서버는 기본 포트 8787을 사용하고, 이미 사용 중이면 자동으로 빈 포트를 선택한다.
+시작할 때 실행 파일 경로, PID, 실제 접속 URL을 출력하고 그 URL을 브라우저로 연다.
+정리 내역과 충돌 검사 재실행 방법은 [HANDOFF.md](HANDOFF.md)를 참고한다.
 
 macOS / Linux:
 
@@ -27,12 +125,12 @@ python collect.py --init
 
 ## 무엇을 보여주나
 
-**한도 소진율이 메인이다.** 새로고침할 때마다 각 CLI가 쓰는 것과 **같은 경로로 실시간 조회**한다.
+**한도 소진율이 메인이다.** 각 CLI와 같은 조회 경로를 사용하며 계정 프로필별 외부 조회는 **30분에 한 번**으로 제한한다. 새로고침·재실행·재로그인도 예약 시각을 앞당기지 않는다.
 
 | 계정 종류 | 한도 소진율 | 조회 방식 |
 |---|---|---|
-| **Claude** (Pro/Max 구독) | ✅ 실시간 | `GET /api/oauth/usage` — Claude Code의 `/usage`가 쓰는 그 엔드포인트 |
-| **Codex** (ChatGPT 구독) | ✅ 실시간 | `codex app-server` 의 `account/rateLimits/read` JSON-RPC |
+| **Claude** (Pro/Max 구독) | ✅ 서버 조회값 | `GET /api/oauth/usage` — Claude Code의 `/usage`가 쓰는 그 엔드포인트 |
+| **Codex** (ChatGPT 구독) | ✅ 서버 조회값 | `codex app-server` 의 `account/rateLimits/read` JSON-RPC |
 | Anthropic / OpenAI **API** | 해당 없음 | 종량제라 한도 대신 청구액이 나온다 (Admin 키 필요) |
 
 창(window)은 계정마다 다르게 잡힌다. 실제로 잡히는 것들:
@@ -56,7 +154,7 @@ python collect.py --init
 | `codex_local` | `~/.codex/sessions/**/*.jsonl` 토큰 집계 | ❌ 오프라인 |
 | `anthropic_admin` / `openai_admin` | API 조직 사용량·실제 청구액 | ✅ (Admin 키 필요) |
 
-같은 창을 두 소스가 보고하면 **실시간 값이 로그 값을 이긴다** (`report.SOURCE_RANK`).
+같은 창을 두 소스가 보고하면 **서버 조회값이 로그 값보다 우선한다** (`report.SOURCE_RANK`).
 
 ### 알아둘 것
 
@@ -182,6 +280,10 @@ export OPENAI_ADMIN_KEY="sk-admin-..."
 ```
 collect.py              조회 실행 (--init / --print / --days N / --probe)
 serve.py                로컬 대시보드 서버 (127.0.0.1 전용)
+desktop.py              데스크톱 앱 진입점 (AIUsageDash.spec 으로 Windows·macOS 빌드)
+install-app.ps1         Windows 앱 설치 (release zip / 소스 빌드 공용)
+packaging/              release zip·dmg 패키징 스크립트와 설치 안내
+.github/workflows/release.yml  Windows·macOS 빌드 → 테스트 → Release 업로드
 run.sh / run.bat        macOS·Linux / Windows 실행 도우미
 account.sh / account.ps1  macOS·Linux / Windows 다중 계정 도우미
 accounts.json           계정 정의 — 직접 편집 가능. 비밀키는 넣지 말 것

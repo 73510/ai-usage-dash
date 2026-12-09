@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI 구독 한도 대시보드</title>
+<link rel="icon" href="/web/icon.ico">
 <style>
   :root {
     --bg: #0e0f13;
@@ -25,7 +26,7 @@
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font: 14px/1.5 "Pretendard", "Segoe UI", -apple-system, system-ui, sans-serif;
-    padding: 26px 24px 64px;
+    padding: 18px 22px 48px;
   }
   .wrap { max-width: 1240px; margin: 0 auto; }
   .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
@@ -42,21 +43,21 @@
   button:disabled { opacity: .5; cursor: default; }
   button.on { background: var(--accent); border-color: var(--accent); color: #0c1020; font-weight: 600; }
 
-  section { margin-top: 24px; }
+  section { margin-top: 16px; }
   h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .1em;
        color: var(--muted); margin: 0 0 12px; font-weight: 600;
        display: flex; align-items: center; gap: 10px; }
   h2 .hint { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--dim); font-size: 12px; }
 
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
-  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
   .tile .k { color: var(--muted); font-size: 12px; }
   .tile .v { font-size: 27px; margin-top: 3px; letter-spacing: -0.02em; line-height: 1.15; }
   .tile .n { color: var(--dim); font-size: 12px; margin-top: 3px; }
 
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: 14px; }
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-          padding: 16px 18px 14px; border-top: 3px solid var(--line); }
+          min-width: 0; padding: 12px 14px; border-top: 3px solid var(--line); }
   .card.anthropic { border-top-color: var(--anthropic); }
   .card.openai { border-top-color: var(--openai); }
   .card h3 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -64,9 +65,11 @@
            background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
   .idline { color: var(--dim); font-size: 12px; margin-top: 5px; word-break: break-all; }
 
-  .gauges { margin-top: 15px; display: flex; flex-direction: column; gap: 13px; }
+  .gauges { margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
+  .g { min-width: 0; }
   .g .top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13px; }
-  .g .wname { color: var(--text); }
+  .g .wname { color: var(--text); overflow-wrap: anywhere; }
+  .g .pct { flex-shrink: 0; }
   .g .wname .tag { color: var(--dim); font-size: 11px; margin-left: 6px; }
   .g .pct { font-size: 17px; }
   .g.binding .wname { font-weight: 600; }
@@ -80,11 +83,12 @@
             background: rgba(251,191,36,.07); border: 1px solid rgba(251,191,36,.22);
             color: #d8c48a; font-size: 12px; line-height: 1.5; }
 
-  .foot-strip { margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--line);
-                display: flex; gap: 20px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .foot-strip { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line);
+                display: flex; gap: 4px 14px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
   .foot-strip b { color: var(--text); font-weight: 500; }
 
   .err { margin-top: 10px; font-size: 12px; color: var(--bad); }
+  .card > button[data-relogin] { display:block; margin-top:12px; }
 
   .rank { display: flex; flex-direction: column; gap: 8px; }
   .rank .r { display: flex; align-items: center; gap: 12px; background: var(--panel);
@@ -123,7 +127,27 @@
   footer { margin-top: 36px; color: var(--dim); font-size: 12px;
            border-top: 1px solid var(--line); padding-top: 14px; line-height: 1.7; }
   code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  @media (min-width: 760px) and (max-height: 760px) {
+    body { padding-top: 12px; }
+    section { margin-top: 12px; }
+    .tile { padding: 8px 12px; }
+    .tile .v { font-size: 23px; }
+    .card { padding: 10px 12px; }
+    .gauges { margin-top: 8px; gap: 8px 14px; }
+    .g .top { font-size: 12px; }
+    .g .pct { font-size: 15px; }
+    .g .bar { height: 7px; margin-top: 4px; }
+    .g .bot { margin-top: 3px; }
+    .foot-strip { margin-top: 8px; padding-top: 6px; }
+  }
+  @media (max-width: 759px) {
+    .cards { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 420px) {
+    .gauges { grid-template-columns: 1fr; }
+  }
 </style>
+<link rel="stylesheet" href="/web/accounts.css">
 </head>
 <body>
 <div class="wrap">
@@ -131,18 +155,19 @@
     <h1>AI 구독 한도</h1>
     <span class="sub" id="stamp">불러오는 중…</span>
     <span class="spacer"></span>
+    <button id="manage-accounts">계정 관리</button>
     <button id="refresh">새로고침</button>
   </header>
 
   <section><div class="tiles" id="tiles"></div></section>
 
   <section>
-    <h2>계정별 한도 <span class="hint">각 창의 소진율 · 실시간 조회</span></h2>
+    <h2>계정별 한도 <span class="hint">각 창의 소진율 · 마지막 조회 기준</span></h2>
     <div class="cards" id="cards"></div>
   </section>
 
   <section id="rank-sec">
-    <h2>여유 순위 <span class="hint">가장 빡빡한 창 기준 · 다음 명령을 어디로 보낼지</span></h2>
+    <h2>여유 순위 <span class="hint">가장 빡빡한 창의 잔여량 비교</span></h2>
     <div class="rank" id="rank"></div>
   </section>
 
@@ -309,7 +334,13 @@ function render() {
       card.append(box);
     } else if (a.kind === "subscription") {
       card.append(el("div", "nodata",
+        a.login_required ? "로그인이 만료되었거나 해제되었습니다. 다시 로그인하면 한도를 조회합니다." :
         "실시간 한도를 읽지 못했습니다. 아래 <b>알림</b>에 이유가 있습니다."));
+    }
+    if (a.login_required) {
+      const login = el("button", "primary", "다시 로그인");
+      login.dataset.relogin = a.id;
+      card.append(login);
     }
 
     for (const q of (a.quota || []).filter(q => q.kind === "rejection_event")) {
@@ -368,7 +399,7 @@ function render() {
   for (const w of messages) warns.append(el("li", null, esc(w)));
 
   document.getElementById("foot").innerHTML =
-    "한도 수치는 각 CLI가 쓰는 것과 같은 경로로 <b>매 새로고침마다 실시간 조회</b>합니다 " +
+    "한도 수치는 각 CLI가 쓰는 것과 같은 경로로 <b>30분에 한 번 조회</b>합니다. 새로고침도 저장된 조회 예약을 따릅니다 " +
     "(Claude: OAuth usage 엔드포인트 / Codex: app-server <code>account/rateLimits/read</code>). " +
     "토큰 수치는 로컬 로그 기준이라 그 PC에서 돌린 것만 집계됩니다. " +
     "터미널에서는 <code>python collect.py --print</code>.";
@@ -449,6 +480,7 @@ function drawModels() {
 
 async function load() {
   const res = await fetch("../data/usage.json?t=" + Date.now());
+  if (!res.ok) throw new Error('사용량을 불러오지 못했습니다.');
   DATA = await res.json();
   render();
 }
@@ -457,12 +489,11 @@ document.getElementById("refresh").addEventListener("click", async (event) => {
   const button = event.currentTarget;
   button.disabled = true; button.textContent = "조회 중…";
   try {
-    const res = await fetch("/api/refresh", { method: "POST" });
+    const res = await fetch("/api/refresh", { method: "POST", headers: {'X-AIUsage-Request': '1'} });
     if (!res.ok) throw new Error(await res.text());
     await load();
   } catch (err) {
-    alert("갱신 실패: " + err.message +
-      "\n(정적 파일로 열었다면 python serve.py 로 실행하세요)");
+    document.getElementById('stamp').textContent = '갱신 실패: ' + err.message;
   } finally {
     button.disabled = false; button.textContent = "새로고침";
   }
@@ -470,9 +501,11 @@ document.getElementById("refresh").addEventListener("click", async (event) => {
 
 load().catch(err => {
   document.getElementById("stamp").textContent =
-    "usage.json 을 읽지 못했습니다 — python collect.py 를 먼저 실행하세요.";
+    "사용량을 불러오지 못했습니다. 새로고침을 눌러 다시 조회하세요.";
   console.error(err);
 });
 </script>
+<script src="/web/accounts.js"></script>
+<script src="/web/router.js"></script>
 </body>
 </html>

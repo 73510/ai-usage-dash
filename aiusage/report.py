@@ -17,6 +17,7 @@ from .collectors import (
     openai_admin,
 )
 from .util import add_totals, blank_totals, iso, now_utc, parse_ts, total_tokens
+from . import usage
 
 LOCAL_COLLECTORS = {
     "claude_local": claude_local,
@@ -141,19 +142,19 @@ def build(root: Path, since_days: int | None = None, probe: bool = False) -> dic
 
         for source in account.get("sources") or []:
             kind = source.get("type")
-            probe_error = _run_probe(source) if probe else None
+            probe_error = _run_probe(source) if probe and kind not in usage.ONLINE else None
             if probe_error:
                 entry["errors"].append(f"{kind}: {probe_error}")
 
             if kind in LOCAL_COLLECTORS:
-                result = LOCAL_COLLECTORS[kind].collect(source, root, window)
+                result = usage.collect(root, account, source, lambda: LOCAL_COLLECTORS[kind].collect(source, root, window))
             elif kind in API_COLLECTORS:
                 key, key_error = config.resolve_secret(source)
                 if key_error:
                     entry["errors"].append(f"{kind}: {key_error}")
                     entry["sources"].append({"type": kind, "ok": False, "meta": {}})
                     continue
-                result = API_COLLECTORS[kind].collect(source, root, window, key)
+                result = usage.collect(root, account, source, lambda: API_COLLECTORS[kind].collect(source, root, window, key))
             else:
                 entry["errors"].append(f"unknown source type: {kind}")
                 continue
@@ -196,6 +197,12 @@ def build(root: Path, since_days: int | None = None, probe: bool = False) -> dic
 
         payload["accounts"].append(entry)
 
+    summarize(payload)
+    return payload
+
+
+def summarize(payload: dict) -> None:
+    """Recompute summary figures after collection or a change to the visible accounts."""
     totals = blank_totals()
     daily: dict[str, dict] = {}
     by_model: dict[str, dict] = defaultdict(blank_totals)
@@ -208,14 +215,15 @@ def build(root: Path, since_days: int | None = None, probe: bool = False) -> dic
     payload["total_tokens"] = total_tokens(totals)
     payload["daily"] = dict(sorted(daily.items()))
     payload["by_model"] = dict(by_model)
-    return payload
 
 
 def write(root: Path, payload: dict, keep_history: bool = True) -> Path:
     data_dir = root / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     target = data_dir / "usage.json"
-    target.write_text(json.dumps(payload, indent=1, ensure_ascii=False), encoding="utf-8")
+    temporary = target.with_suffix('.tmp')
+    temporary.write_text(json.dumps(payload, indent=1, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(target)
 
     if keep_history:
         # Quota readings are the one thing the source logs do not keep a series of,

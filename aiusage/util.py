@@ -97,11 +97,8 @@ def http_get_json(url: str, headers: dict, params: dict | None = None, timeout: 
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8")), None
     except urllib.error.HTTPError as exc:
-        try:
-            body = exc.read().decode("utf-8")[:400]
-        except Exception:
-            body = ""
-        return None, f"HTTP {exc.code} {exc.reason} {body}".strip()
+        # Error bodies may echo authorization headers or submitted content.
+        return None, f"HTTP {exc.code} {exc.reason}".strip()
     except Exception as exc:
         return None, f"{type(exc).__name__}: {exc}"
 

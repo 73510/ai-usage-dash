@@ -65,8 +65,10 @@ def autodetect(root: Path) -> dict:
     def is_claude_profile(path: Path) -> bool:
         # A freshly logged-in profile has credentials but no transcripts yet, so the
         # credential file -- not the log directory -- is what makes it an account.
+        # On macOS the credential lives in the Keychain, so the state file stands in.
         return path.is_dir() and (
             (path / ".credentials.json").is_file() or (path / "projects").is_dir()
+            or (path / ".claude.json").is_file()
         )
 
     def is_codex_profile(path: Path) -> bool:

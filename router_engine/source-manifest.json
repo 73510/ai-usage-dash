@@ -1,0 +1,18 @@
+{
+  "version": "2.0.3",
+  "files": {
+    "edu_router.py": "269bd64a25fab0935f5bc023c76a3e67d0ab8538e8343319176865635c06601d",
+    "windows_service.py": "ed4626a597dca70b25a7b0022cdf5f6a9b0ee7969cab81dee8a700cd387519a8",
+    "LICENSE": "879792e89cf1bdd6a8d446033ec87e30496f97dcafc4656dc53f641509b346a6",
+    "router_platform.py": "dd0805d5b448ae816b57373e8960c481fd66489b6d37f71f2b3bf5fee790b2e9",
+    "editor_jsonc.py": "612ce3067dd50cac50a673001dbf4462449f181c97ab0fbfef7bbde173d58e21",
+    "initial_setup.py": "d1a6c90dbde003ec572ccc8716536b9a692e7942a55e206da04022bdd93a6322",
+    "dashboard_policy.py": "9750470419bee5d60f6570ee2d478aa38f1425368504828ae6caac7e21732572",
+    "extension_ui.py": "49810b03ffb8f6ab9fa1976951f82f198079b040737842b48fb25bfb6d2becf9",
+    "extension_ui/smoke_test.py": "ae389439551ee7b73f773364a3a9b5863d4bba13706968a4a993df059d02664c",
+    "extension_ui/badge.js": "9f8c07995efccd1d573e06cf2ed3f82a8b1b0d76c318ce5666a75c22e22acc73",
+    "extension_ui/host.test.cjs": "f53deb425c213688bfd5348665ed75c70da4dcfb356329e23ce6d16922eb9053",
+    "extension_ui/host.cjs": "800699dff9a401a5017c8367fcdd7eeaf306c156874f835c957ca651dcc89947",
+    "windows/dependencies.json": "030eabd3a9e925d9f9dc6eb8ca1eaa9c22907f20d00d42d9122c249c7422b0bb"
+  }
+}

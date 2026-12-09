@@ -14,11 +14,13 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unicodedata
 from pathlib import Path
+from .process import cli_command
 
 DEFAULT_CONFIG_DIR = Path.home() / ".claude"
 KEYCHAIN_SERVICE = "Claude Code-credentials"
@@ -45,19 +47,20 @@ def refresh_credentials(config_dir: Path) -> str | None:
         # No project context, hooks, tools, MCP servers, or saved conversation.
         with tempfile.TemporaryDirectory(prefix="aiusage-refresh-") as cwd:
             completed = subprocess.run(
-                ["claude", "-p", "Reply only OK.", "--tools", "",
+                cli_command([shutil.which('claude') or 'claude', "-p", "Reply only OK.", "--tools", "",
                  "--setting-sources", "", "--strict-mcp-config",
                  "--settings", '{"disableAllHooks":true}',
-                 "--no-session-persistence", "--max-turns", "1"],
+                 "--no-session-persistence", "--max-turns", "1"]),
                 cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 timeout=45,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
             )
     except FileNotFoundError:
         return "automatic OAuth refresh failed: `claude` not found on PATH"
     except subprocess.TimeoutExpired:
         return "automatic OAuth refresh timed out after 45 seconds"
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         return f"automatic OAuth refresh failed: {type(exc).__name__}"
     if completed.returncode:
         return (f"automatic OAuth refresh failed (CLI exit {completed.returncode}); "

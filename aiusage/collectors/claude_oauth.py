@@ -18,6 +18,7 @@ It is read-only and touches only the account whose token is on this machine.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from ..claude_auth import read_credentials, refresh_credentials
@@ -40,6 +41,16 @@ FLAT_WINDOWS = {
 GROUP_LABELS = {"session": "5h", "weekly": "7d"}
 
 
+def _signed_out(config_dir: Path) -> str:
+    directory = Path(os.path.abspath(config_dir))
+    if directory == Path(os.path.abspath(Path.home() / ".claude")):
+        command = "`claude auth login`"
+    else:
+        command = f"`claude auth login` with CLAUDE_CONFIG_DIR={directory}"
+    return ("signed out: the stored login expired or was revoked and its tokens were cleared "
+            f"-- sign in again with {command}")
+
+
 def _token(config_dir: Path) -> tuple[str | None, dict, str | None, str | None]:
     raw, store, error = read_credentials(config_dir)
     if error:
@@ -47,6 +58,10 @@ def _token(config_dir: Path) -> tuple[str | None, dict, str | None, str | None]:
     oauth = raw.get("claudeAiOauth") or {}
     token = oauth.get("accessToken")
     if not token:
+        # A failed refresh leaves the subscription fields behind with the tokens blanked,
+        # which is a lapsed login -- not an API-key profile.
+        if oauth.get("subscriptionType") or "refreshToken" in oauth:
+            return None, oauth, store, _signed_out(config_dir)
         return None, oauth, store, "credentials have no OAuth access token (API-key login?)"
 
     expires = parse_ts((oauth.get("expiresAt") or 0) / 1000 or None)

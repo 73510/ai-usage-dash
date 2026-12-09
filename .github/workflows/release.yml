@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      scope:
+        type: choice
+        options: [all, windows, macos]
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    uses: ./.github/workflows/suite.yml
+    with:
+      release: ${{ github.ref_type == 'tag' }}
+      scope: ${{ inputs.scope || 'all' }}
+    secrets: inherit
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Verify signed release set
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for kind in windows-x64-Setup.exe windows-arm64-Setup.exe macos-arm64.dmg macos-intel.dmg; do
+            test -f "out/AIUsageDash-$version-$kind"
+            (cd out && sha256sum -c "AIUsageDash-$version-$kind.sha256")
+          done
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "AI Usage Dash $GITHUB_REF_NAME" --notes-file packaging/release-notes.md

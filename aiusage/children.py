@@ -82,7 +82,11 @@ def watch():
         raise
     disconnected=threading.Event()
     def reader():
-        try: sys.stdin.buffer.read()
+        # Read the raw descriptor: a daemon thread blocked inside the buffered stdin holds
+        # its lock, and interpreter shutdown then aborts while closing stdin (SIGABRT).
+        try:
+            while os.read(sys.stdin.fileno(), 65536): pass
+        except OSError: pass
         finally: disconnected.set()
     threading.Thread(target=reader,daemon=True).start()
     try:

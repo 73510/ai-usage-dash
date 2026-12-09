@@ -123,6 +123,20 @@ class AgentTests(unittest.TestCase):
                     self.assertTrue(ready.exists())
                     with socket.socket() as sock:self.assertNotEqual(sock.connect_ex(('127.0.0.1',int(ready.read_text()))),0)
                 finally:child.close()
+    def test_child_watch_exits_with_child_code_while_parent_pipe_stays_open(self):
+        # A blocked buffered stdin read in the watcher's daemon thread used to abort
+        # interpreter shutdown with SIGABRT once the watched command finished.
+        from aiusage.children import OwnedProcess
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            with (root/'test.log').open('wb') as output:
+                child=OwnedProcess([sys.executable,'-c','raise SystemExit(3)'],cwd=root,output=output)
+                try:
+                    for _ in range(200):
+                        if child.poll() is not None:break
+                        time.sleep(.05)
+                    self.assertEqual(child.poll(),3,(root/'test.log').read_text(errors='replace'))
+                finally:child.close()
     def test_supervisor_recovers_after_agent_crash_and_releases_gateway(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

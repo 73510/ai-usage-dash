@@ -185,11 +185,29 @@ class Router:
                 self.router.api('/credentials/status','PATCH',{'name':record['name'],'disabled':False})
             self.sync()
 
+    def set_role(self, account_id, role):
+        """Priority = drained first, protected = kept for last (None = normal); applies to all chats."""
+        if not isinstance(account_id, str):
+            raise ValueError('계정을 확인하세요.')
+        with self.guard:
+            self.policy.set_role(self.router, account_id, role)
+            self.sync()
+            return self.status()
+
+    def set_limits(self, account_id, limits):
+        """Usage caps (5h/7d %) that keep a priority/protected account within bounds."""
+        if not isinstance(account_id, str):
+            raise ValueError('계정을 확인하세요.')
+        with self.guard:
+            self.policy.set_limits(self.router, account_id, limits)
+            self.sync()
+            return self.status()
+
     def status(self):
         with self.guard:
             payload = storage.read(self.router.DATA / 'policy-status.json')
             clients = list(self.router.state().get('activations', {}))
-            rows = [{key: row.get(key) for key in ('id', 'label', 'provider', 'state', 'disabled', 'priority', 'next_reset', 'excluded_models')}
+            rows = [{key: row.get(key) for key in ('id', 'label', 'provider', 'state', 'disabled', 'priority', 'next_reset', 'excluded_models', 'role', 'limits', 'usage', 'held_window')}
                     for row in payload.get('accounts', []) if not row.get('duplicate_of')]
             from extension_ui import active_extensions
             installed = list(active_extensions(Path.home()))

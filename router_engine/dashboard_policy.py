@@ -90,6 +90,90 @@ def quota_order(quota, now):
     return state, reset
 
 
+ROLES = ('priority', 'protected')
+
+
+def account_roles(settings, accounts):
+    """{account_id: role} for existing accounts; any number of accounts may share a role.
+
+    Migrates the earlier one-account-per-provider maps (priority_accounts/protected_accounts).
+    """
+    ids = {a['id'] for a in accounts}
+    roles = dict(settings.get('account_roles') or {})
+    for role in ROLES:
+        for account_id in (settings.pop(role + '_accounts', None) or {}).values():
+            roles.setdefault(account_id, role)
+    roles = {k: v for k, v in roles.items() if k in ids and v in ROLES}
+    settings['account_roles'] = roles
+    return roles
+
+
+def set_role(router, account_id, role):
+    """Give an account a role, or None for normal routing; one role per account."""
+    if role is not None and role not in ROLES:
+        raise ValueError('역할을 확인하세요.')
+    with platform.file_lock(router.DATA / 'policy.lock'):
+        path = router.DATA / 'policy.json'
+        settings = router.read_json(path)
+        modules = load_modules(settings['source'])
+        accounts = modules['config'].load(Path(settings['dashboard']))['accounts']
+        if not any(a['id'] == account_id for a in accounts):
+            raise ValueError('계정을 찾지 못했습니다.')
+        roles = account_roles(settings, accounts)
+        if role is None:
+            roles.pop(account_id, None)
+        else:
+            roles[account_id] = role
+        router.write_json(path, settings)
+
+
+LIMIT_WINDOWS = ('5h', '7d')
+
+
+def window_usage(quota, now):
+    """Current used percent of the common 5h/7d windows; a window past its reset reads as unknown."""
+    usage = {}
+    for q in quota:
+        if q.get('window') in LIMIT_WINDOWS and q.get('used_percent') is not None:
+            reset = timestamp(q.get('resets_at'))
+            if reset is None or reset > now:
+                usage[q['window']] = float(q['used_percent'])
+    return usage
+
+
+def limit_reached(usage, limits):
+    """First window whose cap is reached (used >= cap); caps of 100 or unset never hold."""
+    return next((w for w in LIMIT_WINDOWS if limits.get(w) is not None and limits[w] < 100
+                 and usage.get(w) is not None and usage[w] >= limits[w]), None)
+
+
+def set_limits(router, account_id, limits):
+    """Usage caps for a priority/protected account: {'5h': A, '7d': B}; None or 100 removes a cap."""
+    if not isinstance(limits, dict) or set(limits) - set(LIMIT_WINDOWS):
+        raise ValueError('임계치를 확인하세요.')
+    cleaned = {}
+    for window, value in limits.items():
+        if value is None or value == '':
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 100:
+            raise ValueError('임계치는 1~100% 사이로 입력하세요.')
+        if value < 100:
+            cleaned[window] = int(value)
+    with platform.file_lock(router.DATA / 'policy.lock'):
+        path = router.DATA / 'policy.json'
+        settings = router.read_json(path)
+        modules = load_modules(settings['source'])
+        accounts = modules['config'].load(Path(settings['dashboard']))['accounts']
+        if not any(a['id'] == account_id for a in accounts):
+            raise ValueError('계정을 찾지 못했습니다.')
+        stored = settings.setdefault('role_limits', {})
+        if cleaned:
+            stored[account_id] = cleaned
+        else:
+            stored.pop(account_id, None)
+        router.write_json(path, settings)
+
+
 def load_modules(source):
     source = str(source)
     if source not in sys.path:
@@ -228,8 +312,26 @@ def _sync(router):
                      'quota': quota, 'observed_at': observed,
                      'usage_ok': bool(observed), 'cached': cached,
                      'rate_limited': result.get('rate_limited', False) if result else old.get('rate_limited', False)})
-    order = {'ready': 0, 'unknown': 1, 'exhausted': 2, 'auth_required': 3}
-    rows.sort(key=lambda r: (r['provider'], order[r['state']], timestamp(r['next_reset']) or float('inf'), r['id']))
+    order = {'ready': 0, 'unknown': 1, 'held': 2, 'exhausted': 2, 'auth_required': 3}
+    # Any number of accounts may be drained first (priority) or kept back as the last resort (protected).
+    # Both stay inside quota failover: an exhausted priority account yields, and a protected
+    # account still serves once every other account is unusable.
+    roles = account_roles(settings, accounts)
+    active_ids = {account['id'] for account in accounts}
+    role_limits = {k: v for k, v in (settings.get('role_limits') or {}).items() if k in active_ids}
+    settings['role_limits'] = role_limits
+    for row in rows:
+        row['role'] = roles.get(row['id'])
+        row['usage'] = window_usage(row['quota'], now)
+        row['limits'] = role_limits.get(row['id'], {})
+        # Caps apply only to role accounts: at the cap the account leaves routing until usage drops.
+        reached = limit_reached(row['usage'], row['limits']) if row['role'] else None
+        row['held_window'] = reached
+        if reached and row['state'] in ('ready', 'unknown'):
+            row['state'] = 'held'
+    rank = {'priority': 0, None: 1, 'protected': 2}
+    rows.sort(key=lambda r: (r['provider'], order[r['state']] > 1, rank[r['role']], order[r['state']],
+                             timestamp(r['next_reset']) or float('inf'), r['id']))
     registry = settings.setdefault('accounts', {})
     auth_dir = router.DATA / 'auth'
     auth_dir.mkdir(mode=0o700, exist_ok=True)
@@ -267,9 +369,15 @@ def _sync(router):
         if not current and not tokens:
             continue
         priority = 10000 - index if row['state'] == 'ready' else -10000 * order[row['state']] - index
+        if row['state'] in ('ready', 'unknown') and row['role'] == 'priority':
+            # Several priority accounts keep their earliest-reset order among themselves.
+            priority = 20000 - index
+        elif row['state'] in ('ready', 'unknown') and row['role'] == 'protected':
+            # Below every ready/unknown account, above nothing that can still serve.
+            priority = -15000 - index
         manually_disabled = bool(current.get('disabled')) and not any(current.get(key) for key in
                             ('edu_policy_blocked', 'edu_dashboard_paused', 'edu_dashboard_removed'))
-        blocked = row['state'] in ('exhausted', 'auth_required')
+        blocked = row['state'] in ('held', 'exhausted', 'auth_required')
         disabled = manually_disabled or blocked or not row['routing_enabled']
         row['disabled'] = disabled
         row['priority'] = priority

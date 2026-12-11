@@ -336,5 +336,139 @@ class PolicyBridgeTests(unittest.TestCase):
                     self.assertEqual(bridge.status()['accounts'][0]['excluded_models'],['gpt-6-astra*'])
             finally: bridge.close()
 
+    def test_priority_and_protected_accounts_order_the_gateway_for_every_client(self):
+        from aiusage.router_bridge import Router
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            names=('a','b','c','d','e')
+            accounts=[{'id':f'claude-{n}','label':n.upper(),'kind':'subscription','provider':'anthropic',
+                       'sources':[{'type':'claude_oauth','claude_config_dir':str(root/n)}]} for n in names]
+            storage.write(root/'accounts.json',{'settings':{},'accounts':accounts})
+            bridge=Router(root,ROOT)
+            def tokens(account,_):
+                return {'type':'claude','access_token':'dummy-'+account['id'],'email':account['id']+'@example.invalid',
+                        'organization_uuid':'org-'+account['id']}
+            def quota(used,hours):
+                now=time.time()
+                return {'observed_at':now,'quota':[{'window':'5h','used_percent':used,'resets_at':now+hours*3600}]}
+            def usage(**used):
+                # Resets: a 1h, b 2h, ... e 5h.
+                return {f'claude-{n}':quota(used.get(n,10),i+1) for i,n in enumerate(names)}
+            def order():
+                rows=[r for r in bridge.status()['accounts'] if r['provider']=='claude']
+                usable=[r for r in rows if not r['disabled']]
+                return [r['id'][7:] for r in sorted(usable,key=lambda r:-r['priority'])],{r['id'][7:]:r['role'] for r in rows}
+            def gateway():
+                return {f['name']:f for f in bridge.router.credentials()}
+            cache=bridge.router.DATA/'usage-cache.json'
+            try:
+                bridge.prepare();bridge.start()
+                with patch.object(bridge.policy,'profile_tokens',side_effect=tokens), \
+                     patch.object(bridge.policy,'collect_account',side_effect=AssertionError('No online queries from policy')):
+                    storage.write(cache,usage())
+                    bridge.sync()
+                    self.assertEqual(order()[0],['a','b','c','d','e'])
+                    # Several accounts per role; within a role the earliest reset goes first.
+                    for name,role in (('d','priority'),('b','priority'),('a','protected'),('c','protected')):
+                        bridge.set_role('claude-'+name,role)
+                    ids,roles=order()
+                    self.assertEqual(ids,['b','d','e','a','c'])
+                    self.assertEqual(roles,{'a':'protected','b':'priority','c':'protected','d':'priority','e':None})
+                    # The gateway itself carries the order, so it applies to every chat and client.
+                    files=gateway(); credential={r['id'][7:]:r['credential'] for r in storage.read(bridge.router.DATA/'policy-status.json')['accounts']}
+                    gateway_order=sorted(names,key=lambda n:-files[credential[n]]['priority'])
+                    self.assertEqual(gateway_order,['b','d','e','a','c'])
+                    # Strictly decreasing: ties would leave the gateway's choice between them undefined.
+                    ranks=[files[credential[n]]['priority'] for n in gateway_order]
+                    self.assertTrue(all(x>y for x,y in zip(ranks,ranks[1:])),ranks)
+                    self.assertFalse(any(files[credential[n]]['disabled'] for n in names))
+                    # An exhausted priority account yields to the next priority one.
+                    storage.write(cache,usage(b=100)); bridge.sync()
+                    self.assertEqual(order()[0],['d','e','a','c'])
+                    # Protected accounts serve, in reset order, only once nothing else can.
+                    storage.write(cache,usage(b=100,d=100,e=100)); bridge.sync()
+                    self.assertEqual(order()[0],['a','c'])
+                    storage.write(cache,usage()); bridge.sync()
+                    # One role per account: a protected account made priority loses protection.
+                    bridge.set_role('claude-a','priority')
+                    self.assertEqual(order()[1]['a'],'priority')
+                    self.assertEqual(order()[0],['a','b','d','e','c'])
+                    bridge.set_role('claude-a',None)
+                    self.assertIsNone(order()[1]['a'])
+                    with self.assertRaises(ValueError): bridge.set_role('claude-b','pinned')
+                    with self.assertRaises(ValueError): bridge.set_role('claude-x','priority')
+                    # Settings from the one-per-provider version are carried over.
+                    settings=storage.read(bridge.router.DATA/'policy.json')
+                    settings['priority_accounts']={'claude':'claude-e'}; storage.write(bridge.router.DATA/'policy.json',settings)
+                    bridge.sync()
+                    self.assertEqual(order()[1]['e'],'priority')
+                    self.assertNotIn('priority_accounts',storage.read(bridge.router.DATA/'policy.json'))
+                    # Removing an account drops its role.
+                    storage.write(root/'accounts.json',{'settings':{},'accounts':accounts[:1]})
+                    bridge.sync()
+                    self.assertEqual(storage.read(bridge.router.DATA/'policy.json')['account_roles'],{})
+            finally: bridge.close()
+
+    def test_role_accounts_leave_routing_at_their_usage_caps(self):
+        from aiusage.router_bridge import Router
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            accounts=[{'id':f'claude-{n}','label':n.upper(),'kind':'subscription','provider':'anthropic',
+                       'sources':[{'type':'claude_oauth','claude_config_dir':str(root/n)}]} for n in ('a','b','c')]
+            storage.write(root/'accounts.json',{'settings':{},'accounts':accounts})
+            bridge=Router(root,ROOT)
+            def tokens(account,_):
+                return {'type':'claude','access_token':'dummy-'+account['id'],'email':account['id']+'@example.invalid',
+                        'organization_uuid':'org-'+account['id']}
+            def quota(five,seven,hours=1):
+                now=time.time(); rows=[{'window':'7d','used_percent':seven,'resets_at':now+hours*3600+86400}]
+                if five is not None: rows.append({'window':'5h','used_percent':five,'resets_at':now+hours*3600})
+                return {'observed_at':now,'quota':rows}
+            def rows():
+                return {r['id']:r for r in bridge.status()['accounts']}
+            def first():
+                usable=[r for r in rows().values() if not r['disabled']]
+                return max(usable,key=lambda r:r['priority'])['id'] if usable else None
+            try:
+                bridge.prepare();bridge.start()
+                with patch.object(bridge.policy,'profile_tokens',side_effect=tokens), \
+                     patch.object(bridge.policy,'collect_account',side_effect=AssertionError('No online queries from policy')):
+                    cache=bridge.router.DATA/'usage-cache.json'
+                    storage.write(cache,{'claude-a':quota(40,10,3),'claude-b':quota(10,10,1),'claude-c':quota(None,30,2)})
+                    bridge.sync()
+                    bridge.set_role('claude-a','priority')
+                    bridge.set_limits('claude-a',{'5h':50,'7d':80})
+                    self.assertEqual(first(),'claude-a')
+                    self.assertEqual(rows()['claude-a']['limits'],{'5h':50,'7d':80})
+                    self.assertEqual(rows()['claude-a']['usage'],{'5h':40.0,'7d':10.0})
+                    # Reaching the 5h cap takes the priority account out of routing.
+                    storage.write(cache,{'claude-a':quota(50,10,3),'claude-b':quota(10,10,1),'claude-c':quota(None,30,2)})
+                    bridge.sync()
+                    a=rows()['claude-a']
+                    self.assertEqual((a['state'],a['held_window'],a['disabled']),('held','5h',True))
+                    self.assertEqual(first(),'claude-b')
+                    # Caps belong to the role: without it the account routes normally again.
+                    bridge.set_role('claude-a',None)
+                    self.assertEqual(rows()['claude-a']['state'],'ready')
+                    self.assertFalse(rows()['claude-a']['disabled'])
+                    # A protected account at its weekly cap is not used even when nothing else can serve.
+                    bridge.set_role('claude-c','protected')
+                    bridge.set_limits('claude-c',{'5h':20,'7d':30})
+                    storage.write(cache,{'claude-a':quota(100,10,3),'claude-b':quota(100,10,1),'claude-c':quota(None,30,2)})
+                    bridge.sync()
+                    c=rows()['claude-c']
+                    self.assertEqual((c['state'],c['held_window']),('held','7d'))
+                    self.assertIsNone(first())
+                    # Without a 5h window only the weekly cap counts.
+                    bridge.set_limits('claude-c',{'5h':20,'7d':90})
+                    self.assertEqual(first(),'claude-c')
+                    self.assertNotIn('5h',rows()['claude-c']['usage'])
+                    for bad in ({'5h':0},{'5h':101},{'1h':50},{'5h':True},{'5h':'50'},[50]):
+                        with self.assertRaises(ValueError): bridge.set_limits('claude-c',bad)
+                    with self.assertRaises(ValueError): bridge.set_limits('claude-x',{'5h':50})
+                    # 100 or empty removes a cap.
+                    bridge.set_limits('claude-c',{'5h':100,'7d':None})
+                    self.assertEqual(rows()['claude-c']['limits'],{})
+            finally: bridge.close()
 
 if __name__=='__main__': unittest.main()

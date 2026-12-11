@@ -138,6 +138,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     result = controller.connect(body.get('client'))
                 elif self.path == '/api/router/restore' and controller:
                     result = controller.restore(body.get('client', 'all'))
+                elif self.path == '/api/router/role' and controller:
+                    result = controller.set_role(body.get('id'), body.get('role'))
+                elif self.path == '/api/router/limits' and controller:
+                    result = controller.set_limits(body.get('id'), body.get('limits'))
                 elif self.path == '/api/accounts/routing':
                     result = manager.set_routing(body.get('id'), body.get('enabled'))
                     if controller and body.get('enabled'): controller.resume_account(body.get('id'))

@@ -7,8 +7,14 @@ const http = require("node:http");
 const os = require("node:os");
 const configPath = path.join(__dirname, "edu-router-ui-config.json");
 const views = new Map();
+// The management API can take a few seconds while requests stream; one slow
+// answer must not flash "offline". Keep the last good state for a grace period.
+const REQUEST_TIMEOUT_MS = 5000;
+const OFFLINE_AFTER_MS = 15000;
 let timer;
 let polling = false;
+let lastGood = null;
+let failingSince = 0;
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
@@ -69,7 +75,7 @@ function getCredentials(directory) {
   return new Promise((resolve, reject) => {
     const request = http.get({
       hostname: "127.0.0.1", port, path: "/v8/management/credentials",
-      headers: {Authorization: "Bearer " + secrets.management_key}, timeout: 1500,
+      headers: {Authorization: "Bearer " + secrets.management_key}, timeout: REQUEST_TIMEOUT_MS,
     }, response => {
       if (response.statusCode !== 200) { response.resume(); reject(new Error("Router unavailable")); return; }
       let size = 0;
@@ -90,6 +96,12 @@ function getCredentials(directory) {
   });
 }
 
+function offlineOrLastGood(now = Date.now()) {
+  if (!failingSince) failingSince = now;
+  if (lastGood && now - failingSince < OFFLINE_AFTER_MS) return lastGood;
+  return {type: "edu-router-account-state", mode: "offline", label: ""};
+}
+
 async function poll() {
   if (polling || views.size === 0) return;
   polling = true;
@@ -105,14 +117,19 @@ async function poll() {
     if (config.provider === "codex") {
       state.modelStates = {astra: publicState(policy, credentials, config.provider, Date.now(), "gpt-6-astra")};
     }
+    lastGood = state;
+    failingSince = 0;
   } catch {
     // An error body may contain secrets. Only a fixed public status leaves the host.
-    state = {type: "edu-router-account-state", mode: "offline", label: ""};
+    state = offlineOrLastGood();
   }
-  for (const webview of views.keys()) {
-    try { await webview.postMessage(state); } catch { views.delete(webview); }
+  try {
+    for (const webview of views.keys()) {
+      try { await webview.postMessage(state); } catch { views.delete(webview); }
+    }
+  } finally {
+    polling = false;
   }
-  polling = false;
 }
 
 function attach(webview, owner) {
@@ -158,4 +175,7 @@ function registerCustomEditor(window, viewType, provider, options) {
     providerProxy(provider, ["resolveCustomEditor", "resolveCustomTextEditor"]), options);
 }
 
-module.exports = {createPanel, registerProvider, registerCustomEditor, publicState, providerProxy, excludedModel};
+function resetForTest(good = null) { lastGood = good; failingSince = 0; }
+
+module.exports = {createPanel, registerProvider, registerCustomEditor, publicState, providerProxy, excludedModel,
+  offlineOrLastGood, OFFLINE_AFTER_MS, resetForTest};

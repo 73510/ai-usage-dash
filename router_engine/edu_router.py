@@ -163,7 +163,7 @@ def status():
     policy = DATA / 'policy-status.json'
     print(json.dumps({'endpoint': base_url(), 'accounts': counts,
                       'active_clients': list(state().get('activations', {})),
-                      'routing': 'earliest-reset + quota failover' if policy.exists() else
+                      'routing': 'most-weekly-remaining + quota failover' if policy.exists() else
                                  'fill-first + session affinity + quota failover'}, ensure_ascii=False, indent=2))
 
 

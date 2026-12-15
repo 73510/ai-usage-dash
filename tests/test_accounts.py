@@ -121,6 +121,63 @@ class AccountTests(unittest.TestCase):
 
     @patch('aiusage.accounts.login_command', return_value=['fake-cli', 'login'])
     @patch('aiusage.accounts.subprocess.Popen')
+    def test_failed_relogin_restores_credentials_and_explains_reason(self, popen, command):
+        original = (self.profile / 'auth.json').read_bytes()
+        proc = Mock(returncode=1, stdout=io.StringIO(
+            'Open https://auth.openai.com/oauth/authorize?state=private-state-value\n'
+            '\x1b[31mError logging in: device code request failed with status 403 '
+            'eyJhbGciOiJSUzI1NiJ9privateTokenValue\x1b[0m\n'))
+        def wipe(timeout):
+            (self.profile / 'auth.json').unlink()  # the CLI logs out before signing in
+        proc.wait.side_effect = wipe
+        popen.return_value = proc
+        self.manager.relogin('codex-test')
+        for _ in range(100):
+            if self.manager.status()['status'] == 'failed':
+                break
+            time.sleep(.01)
+        status = self.manager.status()
+        self.assertEqual(status['status'], 'failed')
+        self.assertIn('status 403', status['message'])
+        self.assertIn('기존 로그인 정보', status['message'])
+        self.assertNotIn('private', json.dumps(status))
+        for _ in range(100):
+            if (self.profile / 'auth.json').exists():
+                break
+            time.sleep(.01)
+        self.assertEqual((self.profile / 'auth.json').read_bytes(), original)
+
+    @patch('aiusage.accounts.login_command', return_value=['fake-cli', 'login'])
+    @patch('aiusage.accounts.subprocess.Popen')
+    def test_successful_relogin_keeps_new_credentials(self, popen, command):
+        proc = Mock(returncode=0, stdout=io.StringIO(''))
+        def renew(timeout):
+            (self.profile / 'auth.json').write_text('{"tokens":{"access_token":"fresh"}}')
+        proc.wait.side_effect = renew
+        popen.return_value = proc
+        self.manager.relogin('codex-test')
+        for _ in range(100):
+            if self.manager.status()['status'] == 'done':
+                break
+            time.sleep(.01)
+        self.assertEqual(self.manager.status()['status'], 'done')
+        time.sleep(.05)
+        self.assertIn('fresh', (self.profile / 'auth.json').read_text())
+
+    def test_codex_login_uses_browser_flow(self):
+        with patch('aiusage.accounts.find_binary', return_value=(Path('/bin/codex'), None)):
+            from aiusage.accounts import login_command
+            self.assertNotIn('--device-auth', login_command('codex'))
+
+    def test_expired_codex_token_requires_login(self):
+        from aiusage.accounts import login_required
+        for error in ['app-server error: codex account authentication required to read rate limits',
+                      'app-server error: ... "code": "token_expired" ...']:
+            with self.subTest(error=error):
+                self.assertTrue(login_required({'errors': [error], 'sources': []}))
+
+    @patch('aiusage.accounts.login_command', return_value=['fake-cli', 'login'])
+    @patch('aiusage.accounts.subprocess.Popen')
     @patch('aiusage.accounts.authenticated', return_value=True)
     def test_default_claude_relogin_unsets_config_dir_and_provider_overrides(self, auth, popen, command):
         directory = self.home / '.claude'

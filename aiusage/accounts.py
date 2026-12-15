@@ -1,6 +1,7 @@
 """Account management for the desktop UI; credential contents never reach the UI."""
 from __future__ import annotations
 
+import collections
 import json
 import os
 import re
@@ -40,7 +41,8 @@ def profile(account: dict) -> tuple[str | None, Path | None]:
 def login_required(account: dict) -> bool:
     # Also recognize snapshots written before collectors supplied auth_required.
     return any(s.get('meta', {}).get('auth_required') for s in account.get('sources', [])) or any(
-        re.search(r'signed out|not logged in|sign in again|please (?:log|sign) in|\b401\b', error, re.I)
+        re.search(r'signed out|not logged in|sign in again|please (?:log|sign) in|\b401\b|'
+                  r'authentication required|token_expired|token has expired|refresh token', error, re.I)
         for error in account.get('errors', []))
 
 
@@ -57,7 +59,9 @@ def login_command(tool: str) -> list[str]:
         binary, error = find_binary()
         if error:
             raise ValueError('Codex CLI를 찾을 수 없습니다. Codex를 설치한 후 다시 시도하세요.')
-        command = [str(binary), 'login', '--device-auth']
+        # Browser login with a copyable link; device-code login needs a separate
+        # per-account ChatGPT setting and otherwise fails silently in the browser.
+        command = [str(binary), 'login']
     else:
         binary = shutil.which('claude')
         if not binary:
@@ -76,6 +80,50 @@ def authenticated(tool: str, directory: Path) -> bool:
         return bool((raw.get('tokens') or {}).get('access_token'))
     except (OSError, ValueError, AttributeError):
         return False
+
+
+# Files a login CLI may delete or rewrite before the new sign-in finishes.
+CREDENTIAL_FILES = {'codex': ('auth.json',), 'claude': ('.credentials.json',)}
+FAILURE_HINT = re.compile(r'error|fail|denied|not enabled|timed out|already in use|unable|cannot|invalid', re.I)
+
+
+def failure_reason(lines) -> str | None:
+    """Last CLI error line, with URLs and anything token-shaped removed."""
+    for line in reversed(list(lines)):
+        plain = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', line).strip()
+        if not FAILURE_HINT.search(plain):
+            continue
+        plain = re.sub(r'https?://\S+', '<링크>', plain)
+        plain = re.sub(r'[A-Za-z0-9_\-.+/=]{24,}', '…', plain)
+        return plain[:160] or None
+    return None
+
+
+def snapshot_credentials(tool: str, directory: Path) -> dict[Path, bytes]:
+    saved = {}
+    for name in CREDENTIAL_FILES.get(tool, ()):
+        path = directory / name
+        try:
+            if path.is_file() and not path.is_symlink():
+                saved[path] = path.read_bytes()
+        except OSError:
+            pass
+    return saved
+
+
+def restore_credentials(saved: dict[Path, bytes]) -> None:
+    """Put back credentials a failed re-login removed or replaced."""
+    for path, data in saved.items():
+        try:
+            if path.is_file() and path.read_bytes() == data:
+                continue
+            temp = path.with_name(path.name + '.restore')
+            temp.write_bytes(data)
+            if os.name != 'nt':
+                temp.chmod(0o600)
+            os.replace(temp, path)
+        except OSError:
+            pass
 
 
 def manual_browser(env: dict) -> tempfile.TemporaryDirectory:
@@ -216,6 +264,7 @@ class AccountManager:
                     'OPENAI_API_KEY', 'CODEX_API_KEY'):
             env.pop(key, None)
         browser_helper = manual_browser(env)
+        saved = snapshot_credentials(tool, directory) if reauth else {}
         try:
             self.process = subprocess.Popen(command, env=env, cwd=str(directory),
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -234,14 +283,19 @@ class AccountManager:
                     'account_id': account_id, 'reauth': reauth,
                     'message': f'{label}: 로그인 링크를 준비하고 있습니다…', 'url': None, 'device_code': None}
         proc = self.process
-        threading.Thread(target=self._finish, args=(proc, tool, directory, account_id, label, reauth, browser_helper),
-                         daemon=True).start()
+        device = '--device-auth' in command
+        threading.Thread(target=self._finish, args=(proc, tool, directory, account_id, label, reauth, browser_helper,
+                                                    saved, device), daemon=True).start()
         return dict(self.job)
 
-    def _finish(self, proc, tool, directory, account_id, label, reauth, browser_helper):
+    def _finish(self, proc, tool, directory, account_id, label, reauth, browser_helper, saved=None, device=False):
+        recent = collections.deque(maxlen=8)
+        succeeded = False
+
         def read_output():
             for line in proc.stdout:
-                if tool == 'codex':
+                recent.append(line)
+                if device:
                     plain = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', line)
                     code = re.search(r'\b[A-Z0-9]{4}-[A-Z0-9]{4,5}\b', plain)
                     if code:
@@ -270,6 +324,7 @@ class AccountManager:
                 if self.cancelled.is_set():
                     self.job.update(status='cancelled', message='로그인을 취소했습니다.', url=None)
                 elif proc.returncode == 0 and authenticated(tool, directory):
+                    succeeded = True  # new credentials exist; never roll them back
                     self.job['status'] = 'saving'
                     key = 'claude_config_dir' if tool == 'claude' else 'codex_home'
                     types = ['claude_local', 'claude_oauth'] if tool == 'claude' else ['codex_local', 'codex_appserver']
@@ -292,7 +347,11 @@ class AccountManager:
                         storage.write(self.root / 'auth-events.json', events)
                     self.job.update(status='done', message='다시 로그인했습니다.' if reauth else '계정을 추가했습니다.', url=None)
                 else:
-                    self.job.update(status='failed', message='로그인이 완료되지 않았습니다. 다시 시도하세요.', url=None)
+                    reason = failure_reason(recent)
+                    message = '로그인이 완료되지 않았습니다.' + (f' ({reason})' if reason else '') + ' 다시 시도하세요.'
+                    if reauth and saved:
+                        message += ' 기존 로그인 정보는 그대로 두었습니다.'
+                    self.job.update(status='failed', message=message, url=None)
         except subprocess.TimeoutExpired:
             self._stop(proc)
             with self.job_lock:
@@ -301,6 +360,8 @@ class AccountManager:
             with self.job_lock:
                 self.job.update(status='failed', message='로그인 결과를 저장하지 못했습니다. 계정 설정을 확인하고 다시 시도하세요.', url=None)
         finally:
+            if saved and not succeeded:
+                restore_credentials(saved)
             browser_helper.cleanup()
             with self.job_lock:
                 if self.process is proc:

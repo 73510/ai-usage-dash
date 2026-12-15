@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {publicState, providerProxy} = require("./host.cjs");
+const {publicState, providerProxy, offlineOrLastGood, OFFLINE_AFTER_MS, resetForTest} = require("./host.cjs");
 
 const now = Date.parse("2026-11-04T00:00:00Z");
 const updated = new Date(now - 10000).toISOString();
@@ -90,4 +90,14 @@ test("view wrapper preserves the original provider receiver and return value", (
   assert.equal(wrapped.resolveWebviewView({webview: {marker: true, async postMessage() {}},
     onDidDispose(fn) { dispose = fn; }}), 42);
   dispose();
+});
+
+test("a brief router hiccup keeps the last good badge instead of flashing offline", () => {
+  const good = {type: "edu-router-account-state", mode: "actual", label: "A"};
+  resetForTest(good);
+  assert.equal(offlineOrLastGood(1000), good);
+  assert.equal(offlineOrLastGood(1000 + OFFLINE_AFTER_MS - 1), good);
+  assert.equal(offlineOrLastGood(1000 + OFFLINE_AFTER_MS).mode, "offline");
+  resetForTest();
+  assert.equal(offlineOrLastGood(5000).mode, "offline");
 });

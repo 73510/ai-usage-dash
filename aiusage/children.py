@@ -81,11 +81,12 @@ def watch():
         if child is not None and child.poll() is None:child.kill();child.wait()
         raise
     disconnected=threading.Event()
+    control=sys.stdin.fileno()
     def reader():
-        # Read the raw descriptor: a daemon thread blocked inside the buffered stdin holds
-        # its lock, and interpreter shutdown then aborts while closing stdin (SIGABRT).
+        # Read the raw descriptor, not sys.stdin.buffer: a daemon thread parked in the buffered
+        # reader holds its lock, and interpreter shutdown then aborts (SIGABRT) closing stdin.
         try:
-            while os.read(sys.stdin.fileno(), 65536): pass
+            while os.read(control,65536): pass
         except OSError: pass
         finally: disconnected.set()
     threading.Thread(target=reader,daemon=True).start()

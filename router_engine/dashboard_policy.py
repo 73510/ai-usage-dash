@@ -1,4 +1,4 @@
-"""Reuse dashboard CLI logins; prefer the usable account whose quota resets first.
+"""Reuse dashboard CLI logins; prefer the usable account with the most weekly quota left.
 
 The native CLIs remain the only refresh-token owners for imported profiles. Only
 access tokens are mirrored into the gateway; existing independent OAuth grants
@@ -23,6 +23,7 @@ DEFAULT_APP = platform.dashboard_dir()
 DEFAULT_SOURCE = platform.dashboard_source(Path(__file__).resolve().parent)
 DEFAULT_MODEL_EXCLUSIONS = {'education': ['gpt-6-astra*'], 'edu': ['gpt-6-astra*']}
 USAGE_INTERVAL_SECONDS = 1800
+PARKED_AUTH_DIR = 'parked-auth'
 
 
 def timestamp(value):
@@ -88,6 +89,133 @@ def quota_order(quota, now):
                       (timestamp(q['resets_at']) or 0) <= now for q in common)
     state = 'exhausted' if exhausted else ('ready' if common and not stale_reset else 'unknown')
     return state, reset
+
+
+def weekly_used_percent(quota, now):
+    """Rank known common 7-day quota before missing or expired readings."""
+    readings = [float(q['used_percent']) for q in quota
+                if q.get('window') == '7d' and q.get('used_percent') is not None
+                and (q.get('resets_at') is None or
+                     (timestamp(q['resets_at']) or 0) > now)]
+    return max(readings, default=float('inf'))
+
+
+def expired_access_only(record, now):
+    """A mirrored access token that the gateway cannot renew: the native CLI owns the refresh token."""
+    expiry = timestamp(record.get('expired'))
+    return (bool(record.get('edu_access_only')) and not record.get('refresh_token')
+            and expiry is not None and expiry <= now)
+
+
+def park_expired_access_tokens(router, auth_dir, files, now):
+    """Keep unrenewable credentials out of the gateway's auth directory.
+
+    CLIProxyAPI 8.0.49 re-checks such a credential in a busy loop (~1.6 cores). The
+    parked copy is restored, with its device IDs and manual pause, after a re-login.
+    """
+    parked_dir = router.DATA / PARKED_AUTH_DIR
+    for name in [n for n, record in files.items() if expired_access_only(record, now)]:
+        path = auth_dir / name
+        try:
+            if not expired_access_only(router.read_json(path), now):
+                continue
+        except (OSError, ValueError):
+            continue
+        parked_dir.mkdir(mode=0o700, exist_ok=True)
+        os.replace(path, parked_dir / name)
+        del files[name]
+
+
+def read_parked(router, name):
+    path = router.DATA / PARKED_AUTH_DIR / name
+    try:
+        return router.read_json(path) if path.is_file() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+ROLES = ('priority', 'protected')
+
+
+def account_roles(settings, accounts):
+    """{account_id: role} for existing accounts; any number of accounts may share a role.
+
+    Migrates the earlier one-account-per-provider maps (priority_accounts/protected_accounts).
+    """
+    ids = {a['id'] for a in accounts}
+    roles = dict(settings.get('account_roles') or {})
+    for role in ROLES:
+        for account_id in (settings.pop(role + '_accounts', None) or {}).values():
+            roles.setdefault(account_id, role)
+    roles = {k: v for k, v in roles.items() if k in ids and v in ROLES}
+    settings['account_roles'] = roles
+    return roles
+
+
+def set_role(router, account_id, role):
+    """Give an account a role, or None for normal routing; one role per account."""
+    if role is not None and role not in ROLES:
+        raise ValueError('역할을 확인하세요.')
+    with platform.file_lock(router.DATA / 'policy.lock'):
+        path = router.DATA / 'policy.json'
+        settings = router.read_json(path)
+        modules = load_modules(settings['source'])
+        accounts = modules['config'].load(Path(settings['dashboard']))['accounts']
+        if not any(a['id'] == account_id for a in accounts):
+            raise ValueError('계정을 찾지 못했습니다.')
+        roles = account_roles(settings, accounts)
+        if role is None:
+            roles.pop(account_id, None)
+        else:
+            roles[account_id] = role
+        router.write_json(path, settings)
+
+
+LIMIT_WINDOWS = ('5h', '7d')
+
+
+def window_usage(quota, now):
+    """Current used percent of the common 5h/7d windows; a window past its reset reads as unknown."""
+    usage = {}
+    for q in quota:
+        if q.get('window') in LIMIT_WINDOWS and q.get('used_percent') is not None:
+            reset = timestamp(q.get('resets_at'))
+            if reset is None or reset > now:
+                usage[q['window']] = float(q['used_percent'])
+    return usage
+
+
+def limit_reached(usage, limits):
+    """First window whose cap is reached (used >= cap); caps of 100 or unset never hold."""
+    return next((w for w in LIMIT_WINDOWS if limits.get(w) is not None and limits[w] < 100
+                 and usage.get(w) is not None and usage[w] >= limits[w]), None)
+
+
+def set_limits(router, account_id, limits):
+    """Usage caps for a priority/protected account: {'5h': A, '7d': B}; None or 100 removes a cap."""
+    if not isinstance(limits, dict) or set(limits) - set(LIMIT_WINDOWS):
+        raise ValueError('임계치를 확인하세요.')
+    cleaned = {}
+    for window, value in limits.items():
+        if value is None or value == '':
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 100:
+            raise ValueError('임계치는 1~100% 사이로 입력하세요.')
+        if value < 100:
+            cleaned[window] = int(value)
+    with platform.file_lock(router.DATA / 'policy.lock'):
+        path = router.DATA / 'policy.json'
+        settings = router.read_json(path)
+        modules = load_modules(settings['source'])
+        accounts = modules['config'].load(Path(settings['dashboard']))['accounts']
+        if not any(a['id'] == account_id for a in accounts):
+            raise ValueError('계정을 찾지 못했습니다.')
+        stored = settings.setdefault('role_limits', {})
+        if cleaned:
+            stored[account_id] = cleaned
+        else:
+            stored.pop(account_id, None)
+        router.write_json(path, settings)
 
 
 def load_modules(source):
@@ -228,8 +356,35 @@ def _sync(router):
                      'quota': quota, 'observed_at': observed,
                      'usage_ok': bool(observed), 'cached': cached,
                      'rate_limited': result.get('rate_limited', False) if result else old.get('rate_limited', False)})
-    order = {'ready': 0, 'unknown': 1, 'exhausted': 2, 'auth_required': 3}
-    rows.sort(key=lambda r: (r['provider'], order[r['state']], timestamp(r['next_reset']) or float('inf'), r['id']))
+    order = {'ready': 0, 'unknown': 1, 'held': 2, 'exhausted': 2, 'auth_required': 3}
+    # Any number of accounts may be drained first (priority) or kept back as the last resort (protected).
+    # Both stay inside quota failover: an exhausted priority account yields, and a protected
+    # account still serves once every other account is unusable.
+    roles = account_roles(settings, accounts)
+    active_ids = {account['id'] for account in accounts}
+    role_limits = {k: v for k, v in (settings.get('role_limits') or {}).items() if k in active_ids}
+    settings['role_limits'] = role_limits
+    for row in rows:
+        row['role'] = roles.get(row['id'])
+        row['usage'] = window_usage(row['quota'], now)
+        row['limits'] = role_limits.get(row['id'], {})
+        # Caps apply only to role accounts: at the cap the account leaves routing until usage drops.
+        reached = limit_reached(row['usage'], row['limits']) if row['role'] else None
+        row['held_window'] = reached
+        if reached and row['state'] in ('ready', 'unknown'):
+            row['state'] = 'held'
+    rank = {'priority': 0, None: 1, 'protected': 2}
+    # Within a role, the most common 7-day quota left goes first. Reset times come back
+    # with sub-second jitter on every usage query. Compare them by minute and keep the
+    # previous order on a tie, so equal accounts do not swap (and move live traffic)
+    # every refresh.
+    previous_rank = {row['id']: index for index, row in enumerate(previous.get('accounts', []))}
+    def reset_minute(value):
+        moment = timestamp(value)
+        return round(moment / 60) if moment else float('inf')
+    rows.sort(key=lambda r: (r['provider'], order[r['state']] > 1, rank[r['role']], order[r['state']],
+                             weekly_used_percent(r['quota'], now), reset_minute(r['next_reset']),
+                             previous_rank.get(r['id'], len(previous_rank)), r['id']))
     registry = settings.setdefault('accounts', {})
     auth_dir = router.DATA / 'auth'
     auth_dir.mkdir(mode=0o700, exist_ok=True)
@@ -266,10 +421,18 @@ def _sync(router):
         row['credential'] = name
         if not current and not tokens:
             continue
+        restored = read_parked(router, name) if not current and record['imported'] else {}
+        base = current or restored
         priority = 10000 - index if row['state'] == 'ready' else -10000 * order[row['state']] - index
-        manually_disabled = bool(current.get('disabled')) and not any(current.get(key) for key in
+        if row['state'] in ('ready', 'unknown') and row['role'] == 'priority':
+            # Several priority accounts keep their routing order among themselves.
+            priority = 20000 - index
+        elif row['state'] in ('ready', 'unknown') and row['role'] == 'protected':
+            # Below every ready/unknown account, above nothing that can still serve.
+            priority = -15000 - index
+        manually_disabled = bool(base.get('disabled')) and not any(base.get(key) for key in
                             ('edu_policy_blocked', 'edu_dashboard_paused', 'edu_dashboard_removed'))
-        blocked = row['state'] in ('exhausted', 'auth_required')
+        blocked = row['state'] in ('held', 'exhausted', 'auth_required')
         disabled = manually_disabled or blocked or not row['routing_enabled']
         row['disabled'] = disabled
         row['priority'] = priority
@@ -277,7 +440,7 @@ def _sync(router):
                   'edu_dashboard_removed': False, 'edu_dashboard_paused': not row['routing_enabled'],
                   'edu_policy_blocked': blocked and not manually_disabled}
         if row['provider'] == 'codex':
-            plan, excluded, owned = model_exclusions(current, tokens, settings)
+            plan, excluded, owned = model_exclusions(base, tokens, settings)
             fields.update({'excluded_models': excluded, 'edu_policy_excluded_models': owned})
             row.update({'plan_type': plan, 'excluded_models': excluded})
         if record['imported'] and tokens:
@@ -285,13 +448,16 @@ def _sync(router):
         changes = {k: v for k, v in fields.items() if current.get(k) != v}
         if not current:
             if tokens:
-                files[name] = {**fields, 'disabled': disabled, 'edu_access_only': True}
+                files[name] = {**restored, **fields, 'disabled': disabled, 'edu_access_only': True}
                 router.write_json(auth_dir / name, files[name])
+                if restored:
+                    (router.DATA / PARKED_AUTH_DIR / name).unlink(missing_ok=True)
         else:
             if changes:
                 router.api('/credentials/fields', 'PATCH', {'name': name, **changes})
             if current.get('disabled', False) != disabled:
                 router.api('/credentials/status', 'PATCH', {'name': name, 'disabled': disabled})
+            files[name] = {**current, **changes, 'disabled': disabled}
     # Removing a dashboard entry must also remove it from the routing pool.
     active_ids = {account['id'] for account in accounts}
     for account_id, record in registry.items():
@@ -304,9 +470,10 @@ def _sync(router):
     for name in replaced - seen:
         router.api('/credentials/fields','PATCH',{'name':name,'edu_dashboard_removed':True})
         router.api('/credentials/status','PATCH',{'name':name,'disabled':True})
+    park_expired_access_tokens(router, auth_dir, files, now)
     router.write_json(router.DATA / 'policy.json', settings)
     router.write_json(cache_path, cache)
-    payload = {'updated_at': iso(time.time()), 'strategy': 'earliest-reset',
+    payload = {'updated_at': iso(time.time()), 'strategy': 'most-weekly-remaining',
                'interval_seconds': interval, 'next_usage_refresh_at': iso(settings['usage_next_refresh_at']),
                'remote_usage_refreshed': due, 'accounts': rows}
     router.write_json(previous_path, payload)

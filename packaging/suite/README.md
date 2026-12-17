@@ -5,10 +5,10 @@
 
 ## 설치
 
-- Windows Intel/AMD: `AIUsageDash-2.0.3-windows-x64-Setup.exe`
-- Windows ARM64: `AIUsageDash-2.0.3-windows-arm64-Setup.exe`
-- macOS Apple Silicon: `AIUsageDash-2.0.3-macos-arm64.dmg` → 앱을 Applications로 드래그
-- macOS Intel: `AIUsageDash-2.0.3-macos-intel.dmg`
+- Windows Intel/AMD: `AIUsageDash-2.0.4-windows-x64-Setup.exe`
+- Windows ARM64: `AIUsageDash-2.0.4-windows-arm64-Setup.exe`
+- macOS Apple Silicon: `AIUsageDash-2.0.4-macos-arm64.dmg` → 앱을 Applications로 드래그
+- macOS Intel: `AIUsageDash-2.0.4-macos-intel.dmg`
 
 Windows는 관리자 권한·Python·Node 별도 설치가 필요 없습니다. 기본 설치된 Microsoft Edge를
 독립 앱 창으로 사용합니다. macOS는 기존 WebKit 기반 앱 창을 유지합니다.
@@ -40,7 +40,8 @@ Edu 계정의 Astra는 제외합니다. 계정별 사용 중지·재개와 목�
 ## 창 닫기와 종료
 
 창을 닫아도 백그라운드 에이전트와 라우팅은 계속됩니다. 사용자 로그인 시 자동 시작합니다.
-macOS 메뉴바의 **AI**, Windows 트레이의 앱 아이콘에서 대시보드를 다시 열 수 있습니다.
+macOS는 메뉴바의 **AI**나 앱 아이콘(Finder·Spotlight·Launchpad), Windows는 트레이의 앱 아이콘으로 대시보드를 다시 엽니다.
+macOS에서 대시보드 창은 하나만 열리며, 이미 열려 있으면 새 창을 띄우지 않습니다. 백그라운드 에이전트는 Dock에 나타나지 않습니다.
 **연결 원복 후 모두 종료 / Restore connections and quit**는 편집기 연결을 원복하고
 에이전트와 자동 시작 등록을 종료합니다. 앱을 다시 열면 자동 시작도 다시 등록됩니다.
 
@@ -98,3 +99,5 @@ Codex는 설치된 VS Code/Cursor 확장의 실행 파일도 탐색합니다. WS
 2.0.2은 설치 실패 복구·동일 버전 재설치·강제 종료 시 자식 프로세스 정리·상주 에이전트 재시작·재로그인 시 이전 계정 캐시 분리·편집기 파일 잠금 복구를 보강한 검수 수정본입니다.
 
 2.0.3은 새 라우터의 요청 본문 한도를 256MiB로 늘립니다. 이미지가 많은 긴 대화가 기존 32MiB 한도에서 HTTP 413으로 거절되던 문제를 해결합니다. 패키지 검사에 실제 40MiB 요청을 포함하며, 계정이 없는 임시 게이트웨이에서 검사하므로 공급자 사용량을 소비하지 않습니다. 기존 사용자 설정은 유지합니다.
+
+2.0.4는 계정 역할(우선 소모·보호)과 역할 계정의 사용 상한을 추가하고, 공통 7일 한도가 가장 많이 남은 계정부터 쓰도록 라우팅 순서를 바꿉니다. 게이트웨이가 갱신할 수 없는 만료 토큰은 라우팅에서 빼 두었다가 재로그인 후 되돌립니다. 재로그인이 끝나지 않으면 이전 자격 정보를 복구하고, Codex는 브라우저 로그인을 씁니다. 관리 API가 잠깐 늦어도 IDE 배지가 오프라인으로 깜빡이지 않으며, 자식 프로세스 감시기가 종료 시 비정상 종료(SIGABRT)하던 문제를 고쳤습니다. macOS에서는 백그라운드 에이전트가 Dock에 나타나지 않고, 앱 아이콘으로 대시보드를 열며, 대시보드 창은 하나만 뜹니다.

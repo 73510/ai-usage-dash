@@ -22,5 +22,7 @@ exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='AIUsageDash', debug=F
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='AIUsageDashSuite')
 app = BUNDLE(coll, name='AI Usage Dash.app', icon=str(DASH / 'web/icon.icns'),
     bundle_identifier='com.snuformula.aiusagedash', version=os.environ['AIUD_VERSION'],
-    info_plist={'CFBundleDisplayName':'AI Usage Dash','NSHighResolutionCapable':True,
+    # LSUIElement keeps the background agent out of the Dock from launch; the window
+    # process becomes a regular Dock app when pywebview starts (setActivationPolicy_(0)).
+    info_plist={'CFBundleDisplayName':'AI Usage Dash','NSHighResolutionCapable':True,'LSUIElement':True,
                 'NSAppTransportSecurity':{'NSAllowsLocalNetworking':True}})

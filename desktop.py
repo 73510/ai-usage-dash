@@ -101,6 +101,26 @@ def single_instance(root: Path):
     return True, handle
 
 
+def mac_window_lock(root: Path):
+    """macOS keeps one dashboard window. Returns the held lock file, or None after handing
+    focus to the window that already holds it (the menu-bar agent reads it via tray.window_pid)."""
+    import fcntl
+    from aiusage import storage
+    handle = (root / '.window.lock').open('a+b')
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        from aiusage import tray
+        pid = tray.window_pid(root)
+        if pid:
+            try: tray.bring_to_front(pid)
+            except Exception: pass
+        return None
+    storage.write(root / 'window.json', {'pid': os.getpid()})
+    return handle
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--data-dir', type=Path)
@@ -128,6 +148,7 @@ def main():
     logger.addHandler(handler)
     server = None
     mutex = None
+    window_lock = None
     has_engine = any((directory / 'extension_ui').is_dir() for directory in
                      (ASSETS / 'router', ASSETS / 'router_engine', ASSETS.parent / 'ai_router'))
     standalone = args.no_refresh or not has_engine
@@ -166,6 +187,10 @@ def main():
         primary, mutex = single_instance(root)
         if not primary:
             return 0
+        if sys.platform == 'darwin' and not (args.setup or args.browser):
+            window_lock = mac_window_lock(root)
+            if window_lock is None:
+                return 0
         if not standalone:
             url = suite.ensure(root, ASSETS)
             if args.setup: return 0
@@ -223,6 +248,9 @@ def main():
                 try:
                     if child.name().lower() in names: child.kill()
                 except (psutil.NoSuchProcess, psutil.AccessDenied): pass
+        if window_lock:
+            (root / 'window.json').unlink(missing_ok=True)
+            window_lock.close()
         if mutex:
             ctypes.windll.kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
             ctypes.windll.kernel32.CloseHandle(mutex)

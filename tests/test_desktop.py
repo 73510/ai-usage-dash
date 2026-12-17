@@ -53,5 +53,49 @@ class LoginPathTests(unittest.TestCase):
         run.assert_not_called()
 
 
+@unittest.skipIf(os.name == 'nt', 'macOS window lock (flock)')
+class MacWindowLockTests(unittest.TestCase):
+    """One dashboard window: the agent and later launches find it through .window.lock."""
+    def setUp(self):
+        import tempfile
+        from aiusage import tray
+        self.tray = tray
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_no_window_means_none(self):
+        self.assertIsNone(self.tray.window_pid(self.root))
+
+    def test_first_window_holds_lock_and_publishes_pid(self):
+        handle = desktop.mac_window_lock(self.root)
+        try:
+            self.assertIsNotNone(handle)
+            self.assertEqual(self.tray.window_pid(self.root), os.getpid())
+        finally:
+            handle.close()
+        self.assertIsNone(self.tray.window_pid(self.root))
+
+    def test_second_launch_focuses_first_and_exits(self):
+        handle = desktop.mac_window_lock(self.root)
+        try:
+            with patch.object(self.tray, 'bring_to_front') as front:
+                self.assertIsNone(desktop.mac_window_lock(self.root))
+            front.assert_called_once_with(os.getpid())
+        finally:
+            handle.close()
+
+    def test_lock_held_before_pid_is_written(self):
+        import fcntl
+        with (self.root / '.window.lock').open('a+b') as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual(self.tray.window_pid(self.root), 0)
+            with patch.object(self.tray, 'bring_to_front') as front:
+                self.assertIsNone(desktop.mac_window_lock(self.root))
+            front.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

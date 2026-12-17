@@ -11,7 +11,7 @@ def run(root, assets, bridge, logger):
     # Isolated verification never creates visible system UI.
     if bridge.is_default:
         try:
-            if sys.platform == 'darwin': return mac(root, bridge)
+            if sys.platform == 'darwin': return mac(root, bridge, logger=logger)
             if os.name == 'nt': return windows(root, assets)
         except Exception as exc:
             logger.warning('Tray unavailable: %s', type(exc).__name__)
@@ -40,17 +40,78 @@ def windows(root, assets, on_ready=None):
             child.terminate(); child.wait(timeout=5)
 
 
-def mac(root, bridge, on_ready=None):
+def window_pid(root):
+    """macOS dashboard window held by another process: its pid, 0 while it is still
+    writing window.json, or None when no window is open (desktop.mac_window_lock)."""
+    from aiusage import storage
+    root = Path(root)
+    try:
+        with storage.lock(root / '.window.lock', blocking=False): return None
+    except BlockingIOError:
+        try: return int(json.loads((root / 'window.json').read_text(encoding='utf-8'))['pid'])
+        except (OSError, ValueError, KeyError, TypeError): return 0
+
+
+def bring_to_front(pid):
+    """Hand focus to another process of this app. macOS 14+ ignores activation requests
+    from inactive apps, so the caller (answering a click) activates itself and yields."""
+    from AppKit import NSApplication, NSRunningApplication, NSApplicationActivateAllWindows
+    target = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
+    if target is None or target.isTerminated(): return False
+    app = NSApplication.sharedApplication()
+    if hasattr(app, 'yieldActivationToApplication_'):
+        app.activate()
+        app.yieldActivationToApplication_(target)
+        return bool(target.activateFromApplication_options_(NSRunningApplication.currentApplication(),
+                                                            NSApplicationActivateAllWindows))
+    app.activateIgnoringOtherApps_(True)
+    return bool(target.activateWithOptions_(NSApplicationActivateAllWindows))
+
+
+def launch_window():
+    """Start the dashboard as a new instance through LaunchServices so macOS brings it
+    to the front; a plain child process of a menu-bar agent opens behind other apps."""
+    import suite
+    def spawn():
+        subprocess.Popen(suite.command(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    from AppKit import NSApplication, NSBundle, NSURL, NSWorkspace, NSWorkspaceOpenConfiguration
+    bundle = NSBundle.mainBundle().bundlePath()
+    if not (getattr(sys, 'frozen', False) and str(bundle).endswith('.app')): return spawn()
+    app = NSApplication.sharedApplication()
+    if hasattr(app, 'activate'): app.activate()
+    else: app.activateIgnoringOtherApps_(True)
+    config = NSWorkspaceOpenConfiguration.configuration()
+    config.setCreatesNewApplicationInstance_(True)
+    config.setActivates_(True)
+    def done(launched, error):
+        if error is not None: spawn()
+    NSWorkspace.sharedWorkspace().openApplicationAtURL_configuration_completionHandler_(
+        NSURL.fileURLWithPath_(bundle), config, done)
+
+
+def mac(root, bridge, on_ready=None, logger=None):
     import objc
     from Cocoa import (NSObject, NSApplication, NSStatusBar, NSMenu, NSMenuItem, NSTimer,
                        NSApplicationActivationPolicyAccessory, NSEvent, NSApplicationDefined)
     import suite
     app = NSApplication.sharedApplication()
     app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
-    class Actions(NSObject):
+    state = {'launched': None, 'warned': None}
+    class Actions(NSObject, protocols=[objc.protocolNamed('NSApplicationDelegate')]):
         def open_(self, sender):
-            subprocess.Popen(suite.command(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
+            pid = window_pid(root)
+            if pid is not None:
+                if pid: bring_to_front(pid)
+                return
+            # A double click arrives before the new window takes .window.lock.
+            if state['launched'] is not None and time.monotonic() - state['launched'] < 5: return
+            state['launched'] = time.monotonic()
+            launch_window()
+        def applicationShouldHandleReopen_hasVisibleWindows_(self, sender, visible):
+            # Opening the app from Finder, Spotlight or Launchpad while the agent runs.
+            self.open_(None)
+            return False
         def stop_(self, sender):
             try:
                 suite.quit_agent(root, bridge)
@@ -60,12 +121,19 @@ def mac(root, bridge, on_ready=None):
         def update_(self, sender):
             suite.quit_agent(root, bridge, restore=False)
         def tick_(self, timer):
+            # The agent shares the bundle with the window and must never take a Dock icon.
+            if app.activationPolicy() != NSApplicationActivationPolicyAccessory:
+                app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
+                if logger and (state['warned'] is None or time.monotonic() - state['warned'] > 60):
+                    state['warned'] = time.monotonic()
+                    logger.warning('Agent became a Dock app; restored menu-bar-only mode')
             if (root / 'agent.stop').exists():
                 app.stop_(None)
                 event = NSEvent.otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2_(
                     NSApplicationDefined, (0,0), 0, 0, 0, None, 0, 0, 0)
                 app.postEvent_atStart_(event, True)
     action = Actions.alloc().init()
+    app.setDelegate_(action)
     item = NSStatusBar.systemStatusBar().statusItemWithLength_(-1)
     item.button().setTitle_('AI')
     item.button().setToolTip_('AI Usage Dash · 자동 계정 전환')

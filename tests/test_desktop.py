@@ -55,7 +55,7 @@ class LoginPathTests(unittest.TestCase):
 
 @unittest.skipIf(os.name == 'nt', 'macOS window lock (flock)')
 class MacWindowLockTests(unittest.TestCase):
-    """One dashboard window: the agent and later launches find it through .window.lock."""
+    """One dashboard window: the agent and later launches find it through .dashboard-window.lock."""
     def setUp(self):
         import tempfile
         from aiusage import tray
@@ -89,12 +89,23 @@ class MacWindowLockTests(unittest.TestCase):
 
     def test_lock_held_before_pid_is_written(self):
         import fcntl
-        with (self.root / '.window.lock').open('a+b') as handle:
+        with (self.root / '.dashboard-window.lock').open('a+b') as handle:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertEqual(self.tray.window_pid(self.root), 0)
             with patch.object(self.tray, 'bring_to_front') as front:
                 self.assertIsNone(desktop.mac_window_lock(self.root))
             front.assert_not_called()
+
+    def test_lock_leaves_smoke_result_file_alone(self):
+        # tools/verify_suite.py passes <data>/window.json to --smoke-test in the same data dir.
+        smoke = self.root / 'window.json'
+        smoke.write_text('{"tiles": 4}', encoding='utf-8')
+        handle = desktop.mac_window_lock(self.root)
+        self.assertEqual(self.tray.window_pid(self.root), os.getpid())
+        desktop.release_window_lock(self.root, handle)
+        self.assertEqual(smoke.read_text(encoding='utf-8'), '{"tiles": 4}')
+        self.assertIsNone(self.tray.window_pid(self.root))
+        self.assertFalse((self.root / 'dashboard-window.json').exists())
 
 
 if __name__ == '__main__':

@@ -42,13 +42,13 @@ def windows(root, assets, on_ready=None):
 
 def window_pid(root):
     """macOS dashboard window held by another process: its pid, 0 while it is still
-    writing window.json, or None when no window is open (desktop.mac_window_lock)."""
+    writing dashboard-window.json, or None when no window is open (desktop.mac_window_lock)."""
     from aiusage import storage
     root = Path(root)
     try:
-        with storage.lock(root / '.window.lock', blocking=False): return None
+        with storage.lock(root / '.dashboard-window.lock', blocking=False): return None
     except BlockingIOError:
-        try: return int(json.loads((root / 'window.json').read_text(encoding='utf-8'))['pid'])
+        try: return int(json.loads((root / 'dashboard-window.json').read_text(encoding='utf-8'))['pid'])
         except (OSError, ValueError, KeyError, TypeError): return 0
 
 
@@ -104,7 +104,7 @@ def mac(root, bridge, on_ready=None, logger=None):
             if pid is not None:
                 if pid: bring_to_front(pid)
                 return
-            # A double click arrives before the new window takes .window.lock.
+            # A double click arrives before the new window takes .dashboard-window.lock.
             if state['launched'] is not None and time.monotonic() - state['launched'] < 5: return
             state['launched'] = time.monotonic()
             launch_window()

@@ -106,7 +106,7 @@ def mac_window_lock(root: Path):
     focus to the window that already holds it (the menu-bar agent reads it via tray.window_pid)."""
     import fcntl
     from aiusage import storage
-    handle = (root / '.window.lock').open('a+b')
+    handle = (root / '.dashboard-window.lock').open('a+b')
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -117,8 +117,14 @@ def mac_window_lock(root: Path):
             try: tray.bring_to_front(pid)
             except Exception: pass
         return None
-    storage.write(root / 'window.json', {'pid': os.getpid()})
+    # Not window.json: tools/verify_suite.py writes its --smoke-test result there.
+    storage.write(root / 'dashboard-window.json', {'pid': os.getpid()})
     return handle
+
+
+def release_window_lock(root: Path, handle):
+    (root / 'dashboard-window.json').unlink(missing_ok=True)
+    handle.close()
 
 
 def main():
@@ -249,8 +255,7 @@ def main():
                     if child.name().lower() in names: child.kill()
                 except (psutil.NoSuchProcess, psutil.AccessDenied): pass
         if window_lock:
-            (root / 'window.json').unlink(missing_ok=True)
-            window_lock.close()
+            release_window_lock(root, window_lock)
         if mutex:
             ctypes.windll.kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
             ctypes.windll.kernel32.CloseHandle(mutex)

@@ -11,14 +11,14 @@
   },
   "nodes": {
     "arm64": {
-      "url": "https://nodejs.org/dist/v22.23.4/node-v22.23.4-darwin-arm64.tar.gz",
-      "sha256": "c9e1dbc748b33ed2d14f42445191ecaf14c56259c7a9a26d0042c49ec2b66428",
-      "checksum_source": "https://nodejs.org/dist/v22.23.4/SHASUMS256.txt"
+      "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz",
+      "sha256": "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14",
+      "checksum_source": "https://nodejs.org/dist/v24.24.0/SHASUMS256.txt"
     },
     "intel": {
-      "url": "https://nodejs.org/dist/v22.23.4/node-v22.23.4-darwin-x64.tar.gz",
-      "sha256": "efcc2b0db6f94bf53eddb038fe2b370277a042bd29e4f19b8f8e23598795b819",
-      "checksum_source": "https://nodejs.org/dist/v22.23.4/SHASUMS256.txt"
+      "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-x64.tar.gz",
+      "sha256": "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272",
+      "checksum_source": "https://nodejs.org/dist/v24.24.0/SHASUMS256.txt"
     }
   }
 }

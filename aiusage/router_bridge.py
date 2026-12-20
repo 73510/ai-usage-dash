@@ -11,6 +11,19 @@ import time
 
 from . import storage, usage
 
+EDITORS = {'.cursor': 'Cursor', '.vscode': 'VS Code'}
+PROVIDERS = {'claude': 'Claude Code', 'codex': 'Codex'}
+
+
+def badge_warning(exc):
+    """Name the extensions whose badge was skipped; the reason stays in router/ui-patches.json."""
+    skipped = getattr(exc, 'skipped', None)
+    if not skipped:
+        return '이 확장 버전의 계정 배지 적용이 보류되었습니다. 라우팅은 유지됩니다.'
+    names = ', '.join(EDITORS.get(row['host'], row['host']) + ' ' + PROVIDERS.get(row['provider'], row['provider'])
+                      for row in skipped)
+    return f'{names} 확장의 계정 배지 적용이 보류되었습니다. 라우팅은 유지됩니다.'
+
 
 class Router:
     def __init__(self, root, assets):
@@ -164,8 +177,8 @@ class Router:
                 import extension_ui
                 extension_ui.install(self.router)
                 self.badge_warning = None
-            except Exception:
-                self.badge_warning = '이 확장 버전의 계정 배지 적용이 보류되었습니다. 라우팅은 유지됩니다.'
+            except Exception as exc:
+                self.badge_warning = badge_warning(exc)
             return self.status()
 
     def restore(self, client='all'):

@@ -27,6 +27,9 @@ from ..util import blank_totals, expand, http_get_json, iso, now_utc, parse_ts
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 DEFAULT_CONFIG_DIR = "~/.claude"
 EXPIRED_TOKEN = "OAuth token expired"
+# The gateway routes with a copy of the access token and cannot renew it, so a token this
+# close to expiry is renewed through the CLI before it lapses rather than after.
+RENEW_AHEAD_SECONDS = 300
 
 # Flat keys, in the order a user cares about, mapped to a short window label.
 FLAT_WINDOWS = {
@@ -75,6 +78,11 @@ def _token(config_dir: Path) -> tuple[str | None, dict, str | None, str | None]:
     return token, oauth, store, None
 
 
+def _expires_at(oauth: dict) -> float | None:
+    expires = parse_ts((oauth.get("expiresAt") or 0) / 1000 or None)
+    return expires.timestamp() if expires else None
+
+
 def _entry(window: str, percent, resets_at, *, severity=None, active=False, note=None) -> dict:
     reset_ts = parse_ts(resets_at)
     return {
@@ -108,12 +116,18 @@ def collect(account: dict, root: Path, since_days: int) -> dict:
 
     token, oauth, store, error = _token(config_dir)
     refreshed = False
-    if error == EXPIRED_TOKEN:
+    expires = _expires_at(oauth)
+    expiring = bool(token and expires and expires <= now_utc().timestamp() + RENEW_AHEAD_SECONDS)
+    if error == EXPIRED_TOKEN or expiring:
         refreshed = True
         refresh_error = refresh_credentials(config_dir)
+        # If the CLI declined an early renewal, the still-valid token is used as is.
         token, oauth, store, error = _token(config_dir)
         if error and refresh_error:
             error = refresh_error
+    if _expires_at(oauth):
+        # Lets the collection schedule renew this token around its expiry.
+        result["meta"]["token_expires_at"] = _expires_at(oauth)
     if store:
         result["meta"]["credential_store"] = store
     if oauth.get("subscriptionType"):
@@ -136,6 +150,8 @@ def collect(account: dict, root: Path, since_days: int) -> dict:
     if http_error and "401" in http_error and not refreshed:
         refresh_error = refresh_credentials(config_dir)
         token, _oauth, _store, token_error = _token(config_dir)
+        if _expires_at(_oauth):
+            result["meta"]["token_expires_at"] = _expires_at(_oauth)
         if token_error:
             http_error = refresh_error or token_error
         else:

@@ -11,9 +11,23 @@ from .util import blank_totals, parse_ts
 
 INTERVAL = 1800
 ONLINE = {'claude_oauth', 'codex_appserver', 'anthropic_admin', 'openai_admin'}
+# A collector may report when its stored access token expires. The gateway routes with a
+# copy of that token and cannot renew it, so a renewal is attempted shortly before expiry
+# and, should the CLI decline that early attempt, once more just after it.
+RENEW_LEAD = 240
+RENEW_GRACE = 5
 
 
 def now(): return time.time()
+
+
+def renew_at(record):
+    """The next renewal point of this source's token, or 0. An attempt consumes every point
+    it passed, so each expiry costs at most two extra queries and a lapsed login never loops."""
+    expires = record.get('token_expires_at') or 0
+    attempted = record.get('attempted_at', 0)
+    return next((point for point in (expires - RENEW_LEAD, expires + RENEW_GRACE)
+                 if expires and attempted < point), 0)
 
 
 def _legacy_key(source):
@@ -66,7 +80,8 @@ def collect(root, account, source, function):
             sources[key]=sources.pop(_legacy_key(source))
         record = sources.setdefault(key, _seed(root, account, source))
         instant = now()
-        due = instant >= max(record.get('next_at', 0), state.get('not_before', 0))
+        renewal = renew_at(record)
+        due = instant >= max(record.get('next_at', 0), state.get('not_before', 0)) or bool(renewal and instant >= renewal)
         if due:
             record.update(next_at=instant + INTERVAL, attempted_at=instant)
             storage.write(path, state)  # Reserve before I/O, including failed attempts.
@@ -74,6 +89,8 @@ def collect(root, account, source, function):
             except Exception as exc:
                 result = empty(source['type']); result['errors'] = [type(exc).__name__]
             record['errors'] = result.get('errors', [])
+            if result.get('meta', {}).get('token_expires_at'):
+                record['token_expires_at'] = result['meta']['token_expires_at']
             if result.get('ok'):
                 record.update(success=result, observed_at=instant)
             storage.write(path, state)
@@ -97,9 +114,11 @@ def status(root):
     entries = [record for key,record in state.get('sources', {}).items() if key in keys]
     pending = [max(record.get('next_at',0),state.get('not_before',0)) for key,record in state.get('sources',{}).items() if key in keys]
     if keys - set(state.get('sources',{})): pending.append(state.get('not_before',0))
+    renewals = [point for point in map(renew_at, entries) if point]
     return {'interval_seconds': INTERVAL,
             'last_refresh_at': max((r.get('observed_at', 0) for r in entries), default=0),
-            'next_refresh_at': min(pending,default=0)}
+            'next_refresh_at': min(pending,default=0),
+            'next_renewal_at': min(renewals, default=0)}
 
 
 def refresh(root):

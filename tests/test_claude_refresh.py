@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -63,6 +64,33 @@ class CollectorRefreshTests(unittest.TestCase):
         self.read.return_value = self.credential()
         result = self.collect()
         self.assertTrue(result["ok"])
+        self.refresh.assert_not_called()
+        self.assertEqual(result["meta"]["token_expires_at"], 4102444800)
+
+    def soon(self, seconds):
+        return int((time.time() + seconds) * 1000)
+
+    def test_token_near_expiry_is_renewed_before_it_lapses(self):
+        self.read.side_effect = [self.credential("old", self.soon(120)), self.credential()]
+        result = self.collect()
+        self.assertTrue(result["ok"])
+        self.refresh.assert_called_once()
+        self.assertEqual(self.http.call_args.args[1]["Authorization"], "Bearer fresh")
+        self.assertEqual(result["meta"]["token_expires_at"], 4102444800)
+
+    def test_declined_early_renewal_keeps_using_the_valid_token(self):
+        expires = self.soon(120)
+        self.read.return_value = self.credential("old", expires)
+        self.refresh.return_value = "automatic OAuth refresh failed (CLI exit 1)"
+        result = self.collect()
+        self.assertTrue(result["ok"])
+        self.refresh.assert_called_once()
+        self.assertEqual(self.http.call_args.args[1]["Authorization"], "Bearer old")
+        self.assertEqual(result["meta"]["token_expires_at"], expires / 1000)
+
+    def test_token_outside_the_renewal_window_is_left_alone(self):
+        self.read.return_value = self.credential("old", self.soon(claude_oauth.RENEW_AHEAD_SECONDS + 60))
+        self.assertTrue(self.collect()["ok"])
         self.refresh.assert_not_called()
 
     def test_expired_token_refreshes_and_uses_new_token(self):

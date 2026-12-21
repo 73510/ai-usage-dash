@@ -196,7 +196,9 @@ def run(root, assets, no_refresh=False):
                                     instant=time.time()
                                     if collector and collector.poll() is not None:
                                         collector.close(); collector=None; next_local=0; retry_at=instant+60
-                                    due=usage.status(root)['next_refresh_at']
+                                    status=usage.status(root)
+                                    due=status['next_refresh_at']
+                                    if status['next_renewal_at']: due=min(due,status['next_renewal_at'])
                                     requested=(root / 'refresh.request').exists()
                                     if not no_refresh and collector is None and instant>=retry_at and (
                                             requested or not (root / 'data/usage.json').exists() or instant>=due):

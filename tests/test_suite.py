@@ -83,6 +83,54 @@ usage.collect(root,{'id':'test'},{'type':'claude_oauth','claude_config_dir':str(
                 self.assertEqual(len(calls),2)
                 self.assertEqual(storage.read(root/'collection-state.json')['sources'][usage.source_key(source)]['next_at'],4600)
 
+    def test_token_expiry_renews_before_and_after_it_outside_the_slot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            account = {'id':'claude-demo','sources':[{'type':'claude_oauth','claude_config_dir':str(root / 'profile')}]}
+            source = account['sources'][0]
+            storage.write(config.config_path(root), {'accounts':[account]})
+            calls = []
+            def online(expires):
+                def run():
+                    calls.append(usage.now())
+                    result = usage.empty('claude_oauth'); result['ok'] = True
+                    result['meta']['token_expires_at'] = expires
+                    return result
+                return run
+            with patch('aiusage.usage.now', return_value=1000) as clock, patch('aiusage.usage._seed', return_value={}):
+                usage.collect(root, account, source, online(2000))
+                self.assertEqual(usage.status(root)['next_refresh_at'], 2800)
+                self.assertEqual(usage.status(root)['next_renewal_at'], 2000 - usage.RENEW_LEAD)
+                clock.return_value = 2000 - usage.RENEW_LEAD - 1
+                usage.collect(root, account, source, lambda: self.fail('Renewed too early'))
+                clock.return_value = 2000 - usage.RENEW_LEAD
+                usage.collect(root, account, source, online(2000))  # The CLI declined the early renewal.
+                self.assertEqual(usage.status(root)['next_renewal_at'], 2000 + usage.RENEW_GRACE)
+                clock.return_value = 2000 + usage.RENEW_GRACE
+                usage.collect(root, account, source, online(30000))
+                self.assertEqual(usage.status(root)['next_renewal_at'], 30000 - usage.RENEW_LEAD)
+                clock.return_value = 2000 + usage.RENEW_GRACE + 1
+                usage.collect(root, account, source, lambda: self.fail('Renewed token queried again'))
+            self.assertEqual(calls, [1000, 2000 - usage.RENEW_LEAD, 2000 + usage.RENEW_GRACE])
+
+    def test_lapsed_login_costs_at_most_two_renewal_attempts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = {'type':'claude_oauth','claude_config_dir':str(root / 'profile')}
+            calls = []
+            def lapsed():
+                calls.append(1)
+                result = usage.empty('claude_oauth'); result['errors'] = ['signed out']
+                result['meta']['token_expires_at'] = 2000
+                return result
+            with patch('aiusage.usage.now', return_value=1000) as clock, patch('aiusage.usage._seed', return_value={}):
+                usage.collect(root, {'id':'claude-demo'}, source, lapsed)
+                for clock.return_value in range(1700, 2700, 5):
+                    usage.collect(root, {'id':'claude-demo'}, source, lapsed)
+            self.assertEqual(len(calls), 3)
+            record = storage.read(root / 'collection-state.json')['sources'][usage.source_key(source)]
+            self.assertEqual(usage.renew_at(record), 0)
+
     def test_failed_process_keeps_reserved_slot_and_authentication_does_not_bypass_it(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); source={'type':'codex_appserver','codex_home':str(root/'profile')}

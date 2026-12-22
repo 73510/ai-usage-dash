@@ -17,6 +17,9 @@ from aiusage import storage, usage
 from aiusage.version import VERSION
 
 LABEL = 'com.snuformula.aiusagedash.agent'
+# Seconds a window waits for the agent before giving up. Each health probe can
+# itself take up to 3 s, so this is a deadline, not a probe count.
+AGENT_START_TIMEOUT = 60
 
 
 def command(*args):
@@ -96,14 +99,24 @@ def _ensure(root, assets, autostart=True):
     try:
         request(root)
     except (OSError, ValueError, RuntimeError):
-        if not managed:
+        if managed:
+            # Right after login launchd holds RunAtLoad jobs back (the domain is in
+            # on-demand-only mode; 35 s was observed) while loginwindow has already
+            # reopened this window, so ask for the agent now. Without -k, kickstart
+            # leaves an agent that is already running alone.
+            kick = subprocess.run(['launchctl', 'kickstart', domain + '/' + LABEL], capture_output=True, text=True)
+            logging.getLogger('desktop').info('Engine not answering; launchctl kickstart rc=%s %s',
+                kick.returncode, kick.stderr.strip())
+        else:
             with (root / 'agent-bootstrap.log').open('ab') as output:
                 subprocess.Popen(command('--supervisor' if os.name=='nt' else '--agent', '--data-dir', root), cwd=root, stdin=subprocess.DEVNULL,
                     stdout=output, stderr=subprocess.STDOUT, **hidden())
-        for _ in range(300):
+        deadline = time.monotonic() + AGENT_START_TIMEOUT
+        while True:
             try: request(root); break
-            except (OSError, ValueError, RuntimeError): time.sleep(.1)
-        else: raise RuntimeError('백그라운드 엔진 시작 실패. agent.log를 확인하세요.')
+            except (OSError, ValueError, RuntimeError):
+                if time.monotonic() >= deadline: raise RuntimeError('백그라운드 엔진 시작 실패. agent.log를 확인하세요.')
+                time.sleep(.1)
     return 'http://127.0.0.1:' + str(storage.read(root / 'agent.json')['port']) + '/web/index.html'
 
 

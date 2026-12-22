@@ -527,4 +527,47 @@ class PolicyBridgeTests(unittest.TestCase):
                     self.assertEqual(rows()['claude-c']['limits'],{})
             finally: bridge.close()
 
+
+@unittest.skipUnless(hasattr(os,'getuid'),'launchd start path is macOS only')
+class LoginStartTests(unittest.TestCase):
+    """A window reopened at login must not lose the race with launchd's deferred agent start."""
+    def ensure(self,answers):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); storage.write(root/'agent.json',{'port':49894})
+            launchctl=[]; clock=[1000.0]
+            def run(args,**kwargs):
+                launchctl.append(args[1]); return subprocess.CompletedProcess(args,0,'','')
+            def request(_root):
+                answer=next(answers)
+                if isinstance(answer,Exception): raise answer
+                return answer
+            def sleep(seconds): clock[0]+=seconds
+            with patch.object(suite,'register'),patch.object(suite.sys,'platform','darwin'),\
+                 patch.object(suite.subprocess,'run',run),patch.object(suite,'request',request),\
+                 patch.object(suite.time,'sleep',sleep),patch.object(suite.time,'monotonic',lambda:clock[0]):
+                try: return suite._ensure(root,None),launchctl,clock[0]-1000
+                except RuntimeError as error: return error,launchctl,clock[0]-1000
+
+    def test_agent_not_answering_is_kickstarted_once(self):
+        refused=ConnectionRefusedError(61,'Connection refused')
+        result,launchctl,_=self.ensure(iter([refused,refused,refused,{'instance':'x'}]))
+        self.assertEqual(result,'http://127.0.0.1:49894/web/index.html')
+        self.assertEqual(launchctl,['print','kickstart'])
+
+    def test_running_agent_is_left_alone(self):
+        result,launchctl,_=self.ensure(iter([{'instance':'x'}]))
+        self.assertTrue(result.endswith('/web/index.html'))
+        self.assertEqual(launchctl,['print'])
+
+    def test_window_outwaits_the_35_second_login_delay_but_not_forever(self):
+        refused=ConnectionRefusedError(61,'Connection refused')
+        result,_,waited=self.ensure(iter([refused]*351+[{'instance':'x'}]))
+        self.assertTrue(result.endswith('/web/index.html'))
+        self.assertAlmostEqual(waited,35,delta=.5)
+        result,_,waited=self.ensure(iter(lambda:refused,None))
+        self.assertIsInstance(result,RuntimeError)
+        self.assertGreaterEqual(waited,suite.AGENT_START_TIMEOUT)
+        self.assertLess(waited,suite.AGENT_START_TIMEOUT+1)
+
+
 if __name__=='__main__': unittest.main()

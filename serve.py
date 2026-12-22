@@ -184,9 +184,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 storage.write(self.server.root / 'refresh.request', {'requested': True})
                 payload=storage.read(self.server.root / 'data/usage.json', {'accounts':[], 'generated_at':None})
                 payload['collection']=usage.status(self.server.root)
-            else: payload = usage.refresh(self.server.root)
+            else: payload = usage.refresh(self.server.root, manual=True)
             self._json(200, {
                 "ok": True,
+                "pending": bool(controller),  # The agent collects after this reply.
                 "generated_at": payload["generated_at"],
                 "accounts": len(payload["accounts"]),
                 "collection": payload.get('collection', {}),

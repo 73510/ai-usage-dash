@@ -216,7 +216,7 @@ def run(root, assets, no_refresh=False):
                                     if not no_refresh and collector is None and instant>=retry_at and (
                                             requested or not (root / 'data/usage.json').exists() or instant>=due):
                                         (root / 'refresh.request').unlink(missing_ok=True)
-                                        collector=OwnedProcess(command('--collect','--data-dir',root),cwd=root,output=output)
+                                        collector=OwnedProcess(command('--collect','--data-dir',root,*(['--manual'] if requested else [])),cwd=root,output=output)
                                     if instant>=next_local:
                                         bridge.sync(); next_local=instant+60
                                         import extension_ui

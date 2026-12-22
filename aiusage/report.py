@@ -101,7 +101,7 @@ def _freshness(quota: dict, stale_after_minutes: int) -> dict:
     return quota
 
 
-def build(root: Path, since_days: int | None = None, probe: bool = False) -> dict:
+def build(root: Path, since_days: int | None = None, probe: bool = False, manual: bool = False) -> dict:
     conf = config.load(root)
     settings = conf["settings"]
     window = since_days or settings["since_days"]
@@ -147,14 +147,14 @@ def build(root: Path, since_days: int | None = None, probe: bool = False) -> dic
                 entry["errors"].append(f"{kind}: {probe_error}")
 
             if kind in LOCAL_COLLECTORS:
-                result = usage.collect(root, account, source, lambda: LOCAL_COLLECTORS[kind].collect(source, root, window))
+                result = usage.collect(root, account, source, lambda: LOCAL_COLLECTORS[kind].collect(source, root, window), manual)
             elif kind in API_COLLECTORS:
                 key, key_error = config.resolve_secret(source)
                 if key_error:
                     entry["errors"].append(f"{kind}: {key_error}")
                     entry["sources"].append({"type": kind, "ok": False, "meta": {}})
                     continue
-                result = usage.collect(root, account, source, lambda: API_COLLECTORS[kind].collect(source, root, window, key))
+                result = usage.collect(root, account, source, lambda: API_COLLECTORS[kind].collect(source, root, window, key), manual)
             else:
                 entry["errors"].append(f"unknown source type: {kind}")
                 continue

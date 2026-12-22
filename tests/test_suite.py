@@ -83,6 +83,35 @@ usage.collect(root,{'id':'test'},{'type':'claude_oauth','claude_config_dir':str(
                 self.assertEqual(len(calls),2)
                 self.assertEqual(storage.read(root/'collection-state.json')['sources'][usage.source_key(source)]['next_at'],4600)
 
+    def test_manual_refresh_queries_ahead_of_the_slot_but_not_after_429(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            account = {'id':'claude-demo','sources':[{'type':'claude_oauth','claude_config_dir':str(root / 'profile')}]}
+            source = account['sources'][0]
+            storage.write(config.config_path(root), {'accounts':[account]})
+            storage.write(root/'collection-state.json', {'not_before':2800})
+            calls = []; errors = []
+            def online():
+                calls.append(usage.now())
+                result = usage.empty('claude_oauth'); result.update(ok=not errors, errors=list(errors))
+                return result
+            with patch('aiusage.usage.now', return_value=1000) as clock, patch('aiusage.usage._seed', return_value={}):
+                self.assertEqual(usage.status(root)['next_manual_at'], 0)
+                usage.collect(root, account, source, online, manual=True)
+                again = 1000 + usage.MANUAL_INTERVAL
+                self.assertEqual(usage.status(root)['next_manual_at'], again)
+                clock.return_value = again - 1
+                usage.collect(root, account, source, online, manual=True)
+                clock.return_value = again
+                usage.collect(root, account, source, online)  # Automatic runs still wait for the slot.
+                self.assertEqual(calls, [1000])
+                errors.append('HTTP 429 Too Many Requests')
+                usage.collect(root, account, source, online, manual=True)
+                self.assertEqual(usage.status(root)['next_manual_at'], again + usage.INTERVAL)
+                clock.return_value = again + usage.INTERVAL - 1
+                usage.collect(root, account, source, online, manual=True)
+            self.assertEqual(calls, [1000, again])
+
     def test_token_expiry_renews_before_and_after_it_outside_the_slot(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

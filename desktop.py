@@ -139,6 +139,7 @@ def main():
     parser.add_argument('--setup', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--child-watch', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--collect', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--manual', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--supervisor', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--rollback-migration', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--tray-smoke', type=Path, help=argparse.SUPPRESS)
@@ -178,7 +179,7 @@ def main():
             return suite.supervise(root,no_refresh=args.no_refresh)
         if args.collect:
             from aiusage import usage
-            usage.refresh(root)
+            usage.refresh(root, manual=args.manual)
             return 0
         if args.tray_smoke:
             from aiusage import tray,storage

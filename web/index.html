@@ -248,7 +248,7 @@ const liveWindows = (a) => (a.quota || []).filter(
 
 function render() {
   const d = DATA;
-  document.getElementById("stamp").textContent = `${fmt.ago(d.generated_at)} 갱신`;
+  document.getElementById("stamp").textContent = Date.now() < NOTICE.until ? NOTICE.text : `${fmt.ago(d.generated_at)} 갱신`;
 
   // Every live window across every account, so the tiles can name the true worst case.
   const all = [];
@@ -399,7 +399,7 @@ function render() {
   for (const w of messages) warns.append(el("li", null, esc(w)));
 
   document.getElementById("foot").innerHTML =
-    "한도 수치는 각 CLI가 쓰는 것과 같은 경로로 <b>30분에 한 번 조회</b>합니다. 새로고침도 저장된 조회 예약을 따릅니다 " +
+    "한도 수치는 각 CLI가 쓰는 것과 같은 경로로 <b>30분에 한 번 조회</b>합니다. 새로고침을 누르면 마지막 조회 후 3분이 지난 계정을 바로 조회합니다 " +
     "(Claude: OAuth usage 엔드포인트 / Codex: app-server <code>account/rateLimits/read</code>). " +
     "토큰 수치는 로컬 로그 기준이라 그 PC에서 돌린 것만 집계됩니다. " +
     "터미널에서는 <code>python collect.py --print</code>.";
@@ -478,6 +478,8 @@ function drawModels() {
   table.innerHTML = html + "</tbody>";
 }
 
+let NOTICE = {text: "", until: 0};
+
 async function load() {
   const res = await fetch("../data/usage.json?t=" + Date.now());
   if (!res.ok) throw new Error('사용량을 불러오지 못했습니다.');
@@ -491,7 +493,22 @@ document.getElementById("refresh").addEventListener("click", async (event) => {
   try {
     const res = await fetch("/api/refresh", { method: "POST", headers: {'X-AIUsage-Request': '1'} });
     if (!res.ok) throw new Error(await res.text());
-    await load();
+    const reply = await res.json();
+    const next = (reply.collection || {}).next_manual_at || 0;
+    if (reply.pending && next > Date.now() / 1000) {
+      const at = new Date(next * 1000).toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+      // Kept across redraws: router.js reloads the page data on its own.
+      NOTICE = {text: `방금 조회한 값입니다 · ${at}부터 다시 조회할 수 있습니다`, until: next * 1000};
+      await load();
+      return;
+    }
+    // The agent runs the query after replying; wait for its new snapshot.
+    const deadline = Date.now() + 120000;
+    do {
+      if (reply.pending) await new Promise(done => setTimeout(done, 1000));
+      await load();
+    } while (reply.pending && DATA.generated_at === reply.generated_at && Date.now() < deadline);
+    if (reply.pending && DATA.generated_at === reply.generated_at) throw new Error('조회가 끝나지 않았습니다. 잠시 후 다시 시도하세요.');
   } catch (err) {
     document.getElementById('stamp').textContent = '갱신 실패: ' + err.message;
   } finally {

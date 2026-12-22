@@ -10,6 +10,8 @@ from . import storage
 from .util import blank_totals, parse_ts
 
 INTERVAL = 1800
+# The refresh button may query ahead of the slot, but not more often than this per source.
+MANUAL_INTERVAL = 180
 ONLINE = {'claude_oauth', 'codex_appserver', 'anthropic_admin', 'openai_admin'}
 # A collector may report when its stored access token expires. The gateway routes with a
 # copy of that token and cannot renew it, so a renewal is attempted shortly before expiry
@@ -28,6 +30,14 @@ def renew_at(record):
     attempted = record.get('attempted_at', 0)
     return next((point for point in (expires - RENEW_LEAD, expires + RENEW_GRACE)
                  if expires and attempted < point), 0)
+
+
+def manual_at(record):
+    """When a refresh the user asked for may query this source again. A rate-limited source
+    keeps its full slot, so pressing the button never prolongs an HTTP 429."""
+    if any('429' in str(error) for error in record.get('errors', [])): return record.get('next_at', 0)
+    last = max(record.get('attempted_at', 0), record.get('observed_at', 0))
+    return last + MANUAL_INTERVAL if last else 0
 
 
 def _legacy_key(source):
@@ -67,7 +77,7 @@ def empty(kind):
             'daily': {}, 'by_model': {}, 'by_project': {}, 'quota': [], 'credits': None, 'identity': {}, 'meta': {}}
 
 
-def collect(root, account, source, function):
+def collect(root, account, source, function, manual=False):
     if source['type'] not in ONLINE:
         return function()
     root = Path(root)
@@ -82,6 +92,7 @@ def collect(root, account, source, function):
         instant = now()
         renewal = renew_at(record)
         due = instant >= max(record.get('next_at', 0), state.get('not_before', 0)) or bool(renewal and instant >= renewal)
+        due = due or (manual and instant >= manual_at(record))
         if due:
             record.update(next_at=instant + INTERVAL, attempted_at=instant)
             storage.write(path, state)  # Reserve before I/O, including failed attempts.
@@ -118,14 +129,15 @@ def status(root):
     return {'interval_seconds': INTERVAL,
             'last_refresh_at': max((r.get('observed_at', 0) for r in entries), default=0),
             'next_refresh_at': min(pending,default=0),
-            'next_renewal_at': min(renewals, default=0)}
+            'next_renewal_at': min(renewals, default=0),
+            'next_manual_at': 0 if keys - set(state.get('sources',{})) else min(map(manual_at, entries), default=0)}
 
 
-def refresh(root):
+def refresh(root, manual=False):
     from . import config, report
     root = Path(root)
     with storage.lock(root / '.report.lock'):
-        payload = report.build(root)
+        payload = report.build(root, manual=manual)
         payload['collection'] = status(root)
         report.write(root, payload, keep_history=config.load(root)['settings'].get('keep_history', True))
         return payload

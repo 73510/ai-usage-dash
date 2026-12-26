@@ -1,5 +1,5 @@
 {
-  "version": "2.0.5",
+  "version": "2.0.6",
   "files": {
     "edu_router.py": "557daefdd83aa34f4c964d1db3d7438363a23b50dc9c3efea52d076edc7c9faa",
     "windows_service.py": "ed4626a597dca70b25a7b0022cdf5f6a9b0ee7969cab81dee8a700cd387519a8",

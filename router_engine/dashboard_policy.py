@@ -24,6 +24,8 @@ DEFAULT_SOURCE = platform.dashboard_source(Path(__file__).resolve().parent)
 DEFAULT_MODEL_EXCLUSIONS = {'education': ['gpt-6-astra*'], 'edu': ['gpt-6-astra*']}
 USAGE_INTERVAL_SECONDS = 1800
 PARKED_AUTH_DIR = 'parked-auth'
+# Set when the dashboard, not the user, disabled a credential; the dashboard lifts them again.
+POLICY_DISABLE_FLAGS = ('edu_policy_blocked', 'edu_dashboard_paused', 'edu_dashboard_removed')
 
 
 def timestamp(value):
@@ -100,24 +102,34 @@ def weekly_used_percent(quota, now):
     return max(readings, default=float('inf'))
 
 
-def expired_access_only(record, now):
-    """A mirrored access token that the gateway cannot renew: the native CLI owns the refresh token."""
+def parkable_access_only(record, now):
+    """A mirrored access token (the native CLI owns the refresh token) that should not sit in the gateway.
+
+    Expired ones can never serve again. Ones the dashboard switched off (paused, quota-blocked,
+    removed) serve nothing until the dashboard switches them back on and restores them. A manual
+    pause stays in the gateway so it can still be lifted from the gateway's own panel.
+    """
+    if not record.get('edu_access_only') or record.get('refresh_token'):
+        return False
     expiry = timestamp(record.get('expired'))
-    return (bool(record.get('edu_access_only')) and not record.get('refresh_token')
-            and expiry is not None and expiry <= now)
+    if expiry is not None and expiry <= now:
+        return True
+    return bool(record.get('disabled')) and any(record.get(key) for key in POLICY_DISABLE_FLAGS)
 
 
-def park_expired_access_tokens(router, auth_dir, files, now):
+def park_access_only_tokens(router, auth_dir, files, now):
     """Keep unrenewable credentials out of the gateway's auth directory.
 
-    CLIProxyAPI 8.0.49 re-checks such a credential in a busy loop (~1.6 cores). The
-    parked copy is restored, with its device IDs and manual pause, after a re-login.
+    CLIProxyAPI 8.0.49 re-checks such a credential in a busy loop (~1.5 cores): a Claude
+    refresh without a refresh token returns the same token as a success, and an expired or
+    disabled credential is due again at once. The parked copy is restored, with its device
+    IDs and manual pause, after a re-login or once the dashboard switches it back on.
     """
     parked_dir = router.DATA / PARKED_AUTH_DIR
-    for name in [n for n, record in files.items() if expired_access_only(record, now)]:
+    for name in [n for n, record in files.items() if parkable_access_only(record, now)]:
         path = auth_dir / name
         try:
-            if not expired_access_only(router.read_json(path), now):
+            if not parkable_access_only(router.read_json(path), now):
                 continue
         except (OSError, ValueError):
             continue
@@ -430,8 +442,7 @@ def _sync(router):
         elif row['state'] in ('ready', 'unknown') and row['role'] == 'protected':
             # Below every ready/unknown account, above nothing that can still serve.
             priority = -15000 - index
-        manually_disabled = bool(base.get('disabled')) and not any(base.get(key) for key in
-                            ('edu_policy_blocked', 'edu_dashboard_paused', 'edu_dashboard_removed'))
+        manually_disabled = bool(base.get('disabled')) and not any(base.get(key) for key in POLICY_DISABLE_FLAGS)
         blocked = row['state'] in ('held', 'exhausted', 'auth_required')
         disabled = manually_disabled or blocked or not row['routing_enabled']
         row['disabled'] = disabled
@@ -448,10 +459,19 @@ def _sync(router):
         changes = {k: v for k, v in fields.items() if current.get(k) != v}
         if not current:
             if tokens:
-                files[name] = {**restored, **fields, 'disabled': disabled, 'edu_access_only': True}
-                router.write_json(auth_dir / name, files[name])
-                if restored:
-                    (router.DATA / PARKED_AUTH_DIR / name).unlink(missing_ok=True)
+                entry = {**restored, **fields, 'disabled': disabled, 'edu_access_only': True}
+                parked_path = router.DATA / PARKED_AUTH_DIR / name
+                if parkable_access_only(entry, now):
+                    # Still switched off: keep it parked (with fresh tokens) instead of
+                    # handing it back to the gateway only to park it again.
+                    if entry != restored:
+                        parked_path.parent.mkdir(mode=0o700, exist_ok=True)
+                        router.write_json(parked_path, entry)
+                else:
+                    files[name] = entry
+                    router.write_json(auth_dir / name, entry)
+                    if restored:
+                        parked_path.unlink(missing_ok=True)
         else:
             if changes:
                 router.api('/credentials/fields', 'PATCH', {'name': name, **changes})
@@ -470,7 +490,7 @@ def _sync(router):
     for name in replaced - seen:
         router.api('/credentials/fields','PATCH',{'name':name,'edu_dashboard_removed':True})
         router.api('/credentials/status','PATCH',{'name':name,'disabled':True})
-    park_expired_access_tokens(router, auth_dir, files, now)
+    park_access_only_tokens(router, auth_dir, files, now)
     router.write_json(router.DATA / 'policy.json', settings)
     router.write_json(cache_path, cache)
     payload = {'updated_at': iso(time.time()), 'strategy': 'most-weekly-remaining',

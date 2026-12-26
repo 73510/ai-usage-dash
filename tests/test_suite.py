@@ -402,10 +402,22 @@ class PolicyBridgeTests(unittest.TestCase):
                         time.sleep(.1)
                     self.assertTrue(files)
                     name=files[0]['name']
-                    manager.set_routing(account['id'],False); bridge.sync()
-                    self.assertTrue(next(f for f in bridge.router.credentials() if f['name']==name)['disabled'])
+                    manager.set_routing(account['id'],False)
+                    # A paused access-only login leaves the gateway (CLIProxyAPI 8.0.49 spins on a
+                    # disabled one) and waits in parked-auth until it is resumed.
+                    for _ in range(30):
+                        bridge.sync()
+                        if name not in [f['name'] for f in bridge.router.credentials()]: break
+                        time.sleep(.1)
+                    self.assertNotIn(name,[f['name'] for f in bridge.router.credentials()])
+                    self.assertTrue((bridge.router.DATA/'parked-auth'/name).is_file())
                     manager.set_routing(account['id'],True); bridge.resume_account(account['id'])
-                    self.assertFalse(next(f for f in bridge.router.credentials() if f['name']==name)['disabled'])
+                    for _ in range(30):
+                        files={f['name']:f for f in bridge.router.credentials()}
+                        if name in files: break
+                        time.sleep(.1)
+                    self.assertFalse(files[name]['disabled'])
+                    self.assertFalse((bridge.router.DATA/'parked-auth'/name).exists())
                     manager.remove(account['id']); bridge.sync()
                     self.assertTrue(next(f for f in bridge.router.credentials() if f['name']==name)['disabled'])
                     storage.write(root/'accounts.json',{'settings':{},'accounts':[account]})

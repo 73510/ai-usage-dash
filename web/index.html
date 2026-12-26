@@ -87,6 +87,38 @@
                 display: flex; gap: 4px 14px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
   .foot-strip b { color: var(--text); font-weight: 500; }
 
+  #tabs { display: flex; gap: 6px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+  #tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+    padding: 7px 12px; margin-bottom: -1px; color: var(--muted); }
+  #tabs button:hover { background: none; color: var(--text); }
+  #tabs button[aria-selected="true"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+  /* Other scripts insert sections too, so a tab hides everything that is not its own. */
+  body[data-tab="usage"] #system-panel,
+  body[data-tab="system"] .wrap > :not(#tabs):not(#update-banner):not(#system-panel) { display: none !important; }
+  .system-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+  .chat-head { margin-top: 22px; }
+  .chat-note { font-size: 12px; margin: 10px 0 0; }
+  .chat { margin: 0 0 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .chat > summary { display: flex; align-items: center; gap: 12px; padding: 10px 14px; text-transform: none;
+    letter-spacing: 0; font-size: 14px; font-weight: 400; color: var(--text); }
+  .chat > summary::before, .chat[open] > summary::before { content: none; }
+  .chat .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
+  .chat .dot.on { background: var(--ok); }
+  .chat-name { flex: 1; min-width: 0; }
+  .chat-name b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+  .chat-name small { color: var(--muted); font-size: 12px; }
+  .chat .ram, .chat .cpu { flex: none; width: 64px; text-align: right; }
+  .chat > summary .ram { font-size: 16px; }
+  .chat-processes { border-top: 1px solid var(--line); padding: 6px 14px 10px 33px; font-size: 12px; color: var(--muted); }
+  .chat-processes > div { display: flex; gap: 12px; padding: 2px 0; }
+  .chat-processes > div > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .chat-processes .more { color: var(--dim); }
+  #update-banner:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px;
+    flex-wrap: wrap; margin-bottom: 14px; padding: 10px 14px; border-radius: 10px;
+    background: rgba(124,156,245,.12); border: 1px solid var(--accent); }
+  #update-link { color: #0c1020; background: var(--accent); border-radius: 8px; padding: 5px 12px;
+    font-weight: 600; text-decoration: none; }
+
   .err { margin-top: 10px; font-size: 12px; color: var(--bad); }
   .card > button[data-relogin] { display:block; margin-top:12px; }
 
@@ -149,8 +181,42 @@
 </style>
 <link rel="stylesheet" href="/web/accounts.css">
 </head>
-<body>
+<body data-tab="usage">
 <div class="wrap">
+  <div id="update-banner" role="status" hidden>
+    <span id="update-text"></span>
+    <a id="update-link" target="_blank" rel="noopener">받으러 가기</a>
+  </div>
+  <nav id="tabs" role="tablist">
+    <button role="tab" data-tab="usage" aria-selected="true">AI 사용량</button>
+    <button role="tab" data-tab="system" aria-selected="false">시스템</button>
+  </nav>
+  <section id="system-panel" role="tabpanel">
+    <h2>이 컴퓨터 <span class="hint" id="system-state">측정 중…</span></h2>
+    <div id="system-body" hidden>
+      <div class="cards system-cards">
+      <div class="card g" id="system-cpu">
+        <div class="top"><span class="wname">CPU</span><span class="pct num"></span></div>
+        <div class="bar"><i></i></div>
+        <div class="bot num"><span></span><span></span></div>
+      </div>
+      <div class="card g" id="system-memory">
+        <div class="top"><span class="wname">메모리 (RAM)</span><span class="pct num"></span></div>
+        <div class="bar"><i></i></div>
+        <div class="bot num"><span></span><span></span></div>
+      </div>
+      <div class="card g" id="system-temperature">
+        <div class="top"><span class="wname">온도</span><span class="pct num"></span></div>
+        <div class="bar"><i></i></div>
+        <div class="bot num"><span></span><span></span></div>
+      </div>
+      </div>
+      <h2 class="chat-head">Cursor의 Claude 채팅 <span class="hint num" id="chat-total"></span></h2>
+      <div id="chat-list"></div>
+      <p class="sub chat-note">각 채팅이 실행한 프로세스까지 합친 값입니다. 누르면 내역이 보입니다. RAM은 압축·스왑된 부분을 포함하고, CPU는 전체 코어 기준입니다.</p>
+    </div>
+  </section>
+
   <header>
     <h1>AI 구독 한도</h1>
     <span class="sub" id="stamp">불러오는 중…</span>
@@ -524,5 +590,7 @@ load().catch(err => {
 </script>
 <script src="/web/accounts.js"></script>
 <script src="/web/router.js"></script>
+<script src="/web/system.js"></script>
+<script src="/web/update.js"></script>
 </body>
 </html>

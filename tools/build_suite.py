@@ -39,7 +39,7 @@ def copy_sources(stage):
         return ignored
     shutil.copytree(DASH / 'aiusage',stage / 'aiusage',ignore=code_only)
     (stage / 'web').mkdir()
-    for name in ('index.html','accounts.js','accounts.css','router.js','icon.ico','icon.icns'):
+    for name in ('index.html','accounts.js','accounts.css','router.js','system.js','update.js','icon.ico','icon.icns'):
         shutil.copyfile(DASH/'web'/name,stage/'web'/name)
     target = stage / 'router'; target.mkdir()
     for name in ROUTER_FILES: shutil.copyfile(ROOT / name, target / name)

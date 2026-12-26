@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from aiusage import config, report, storage, usage  # noqa: E402
+from aiusage import config, report, storage, system, update, usage  # noqa: E402
 from aiusage.accounts import AccountManager, login_required, profile  # noqa: E402
 from aiusage.version import VERSION
 
@@ -53,7 +53,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _static(self, head=False):
         path = urlsplit(self.path).path
-        assets = {'/web/index.html', '/web/accounts.js', '/web/accounts.css', '/web/icon.ico', '/web/router.js'}
+        assets = {'/web/index.html', '/web/accounts.js', '/web/accounts.css', '/web/icon.ico', '/web/router.js', '/web/system.js', '/web/update.js'}
         if path in assets:
             target = self.server.assets / path.lstrip('/')
         elif path == '/data/usage.json':
@@ -94,6 +94,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if path == '/api/router':
             controller = getattr(self.server, 'controller', None)
             self._json(200, controller.status() if controller else {'standalone': True, 'collection': usage.status(self.server.root)})
+            return
+        if path == '/api/update':
+            self._json(200, update.status())
+            return
+        if path == '/api/system':
+            self._json(200, system.status())
             return
         if path == '/api/accounts':
             self._json(200, self.server.accounts.listing())
@@ -206,7 +212,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def log_message(self, fmt, *args):
-        if sys.stderr and "/api/" in (str(args[0]) if args else ""):
+        request = str(args[0]) if args else ""
+        # The system panel polls every 2 seconds; logging it would only grow agent.log.
+        if sys.stderr and "/api/" in request and "/api/system" not in request:
             super().log_message(fmt, *args)
 
 

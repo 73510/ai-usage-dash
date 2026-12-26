@@ -20,6 +20,7 @@ LABEL = 'com.snuformula.aiusagedash.agent'
 # Seconds a window waits for the agent before giving up. Each health probe can
 # itself take up to 3 s, so this is a deadline, not a probe count.
 AGENT_START_TIMEOUT = 60
+BADGE_PENDING = '계정 배지 업데이트가 보류되었습니다.'
 
 
 def command(*args):
@@ -221,7 +222,9 @@ def run(root, assets, no_refresh=False):
                                         bridge.sync(); next_local=instant+60
                                         import extension_ui
                                         try: extension_ui.ensure_installed(bridge.router)
-                                        except Exception: bridge.badge_warning='계정 배지 업데이트가 보류되었습니다.'
+                                        except Exception: bridge.badge_warning=BADGE_PENDING
+                                        else:
+                                            if bridge.badge_warning==BADGE_PENDING: bridge.badge_warning=None
                                 except Exception as exc:
                                     bridge.error='엔진 동기화 실패: '+type(exc).__name__
                                     logger.error('%s',bridge.error); retry_at=time.time()+60; next_local=retry_at

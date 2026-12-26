@@ -194,8 +194,13 @@ class Router:
     def resume_account(self, account_id):
         with self.guard:
             record = self.router.read_json(self.router.DATA / 'policy.json').get('accounts', {}).get(account_id)
-            if record:
+            parked = self.router.DATA / self.policy.PARKED_AUTH_DIR / record['name'] if record else None
+            if record and (self.router.DATA / 'auth' / record['name']).exists():
                 self.router.api('/credentials/status','PATCH',{'name':record['name'],'disabled':False})
+            elif parked and parked.is_file():
+                # A parked credential is not in the gateway (it would 404); lift the pause
+                # on the copy that the sync below restores.
+                self.router.write_json(parked, {**self.router.read_json(parked), 'disabled': False})
             self.sync()
 
     def set_role(self, account_id, role):

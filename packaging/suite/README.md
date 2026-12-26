@@ -5,10 +5,10 @@
 
 ## 설치
 
-- Windows Intel/AMD: `AIUsageDash-2.0.5-windows-x64-Setup.exe`
-- Windows ARM64: `AIUsageDash-2.0.5-windows-arm64-Setup.exe`
-- macOS Apple Silicon: `AIUsageDash-2.0.5-macos-arm64.dmg` → 앱을 Applications로 드래그
-- macOS Intel: `AIUsageDash-2.0.5-macos-intel.dmg`
+- Windows Intel/AMD: `AIUsageDash-2.0.6-windows-x64-Setup.exe`
+- Windows ARM64: `AIUsageDash-2.0.6-windows-arm64-Setup.exe`
+- macOS Apple Silicon: `AIUsageDash-2.0.6-macos-arm64.dmg` → 앱을 Applications로 드래그
+- macOS Intel: `AIUsageDash-2.0.6-macos-intel.dmg`
 
 Windows는 관리자 권한·Python·Node 별도 설치가 필요 없습니다. 기본 설치된 Microsoft Edge를
 독립 앱 창으로 사용합니다. macOS는 기존 WebKit 기반 앱 창을 유지합니다.
@@ -36,6 +36,14 @@ Edu 계정의 Astra는 제외합니다. 계정별 사용 중지·재개와 목�
 - 역할이 있는 계정에는 **사용 상한**(5시간 A% · 7일 B%)을 둘 수 있습니다. 상한에 닿으면 사용량이 내려갈 때까지 라우팅에서 빠집니다. 5시간 한도가 없는 계정은 7일 상한만 표시합니다. 사용량은 30분마다 자동 조회하므로 그 사이 사용분만큼 상한을 넘을 수 있습니다.
 
 한 계정은 한 역할만 가집니다.
+
+## 시스템 탭과 업데이트 알림
+
+**시스템** 탭은 CPU·RAM 사용률과 온도(Apple Silicon)를 2초마다 보여 줍니다. Cursor에서 실행 중인 Claude 채팅마다
+그 채팅이 실행한 프로세스까지 합친 RAM·CPU를 표시하며, 채팅을 누르면 내역이 보입니다.
+RAM은 압축·스왑된 부분을 포함하고 CPU는 전체 코어 기준입니다. 이 값들은 이 컴퓨터에서만 읽고 외부로 보내지 않습니다.
+
+창을 열 때마다 공개 저장소의 버전 번호를 확인하고, 새 버전이 있으면 화면 위에 표시합니다.
 
 ## 창 닫기와 종료
 
@@ -103,3 +111,5 @@ Codex는 설치된 VS Code/Cursor 확장의 실행 파일도 탐색합니다. WS
 2.0.4는 계정 역할(우선 소모·보호)과 역할 계정의 사용 상한을 추가하고, 공통 7일 한도가 가장 많이 남은 계정부터 쓰도록 라우팅 순서를 바꿉니다. 게이트웨이가 갱신할 수 없는 만료 토큰은 라우팅에서 빼 두었다가 재로그인 후 되돌립니다. 재로그인이 끝나지 않으면 이전 자격 정보를 복구하고, Codex는 브라우저 로그인을 씁니다. 관리 API가 잠깐 늦어도 IDE 배지가 오프라인으로 깜빡이지 않으며, 자식 프로세스 감시기가 종료 시 비정상 종료(SIGABRT)하던 문제를 고쳤습니다. macOS에서는 백그라운드 에이전트가 Dock에 나타나지 않고, 앱 아이콘으로 대시보드를 열며, 대시보드 창은 하나만 뜹니다. 계정 배지는 `start.js` 로더를 쓰는 Claude Code 2.1.3xx와 최신 JavaScript 문법(`using`)을 쓰는 Codex 확장에도 적용됩니다. 이를 위해 배지 검사용 내장 Node.js를 24 LTS로 올렸고, 한 확장의 배지가 보류되어도 나머지 확장에는 적용하며 보류된 확장과 사유를 `ui-patches.json`에 기록합니다.
 
 2.0.5는 새로고침을 누르면 마지막 조회 후 3분이 지난 계정의 한도를 바로 조회합니다. 이전에는 30분 예약을 따라 이미 초기화된 한도가 계속 소진으로 표시되고, 그 계정이 라우팅에서도 빠져 있었습니다. 호출 제한(HTTP 429)을 받은 계정은 예약 시각까지 기다립니다. Claude 액세스 토큰은 만료 4분 전에 미리 갱신해 라우팅이 끊기지 않게 하고, macOS 재부팅 직후 창이 엔진보다 먼저 열리면 엔진을 직접 시작하고 최대 60초 기다립니다. 계정 배지는 최신 Claude Code·Codex 확장에 맞췄습니다.
+
+2.0.6은 시스템 탭(CPU·RAM·온도, Cursor의 Claude 채팅별 사용량)과 새 버전 알림을 추가합니다. 대시보드가 중지하거나 한도로 막은 계정의 복사 토큰도 게이트웨이에서 빼 두어, 게이트웨이가 이를 반복 확인하며 CPU를 쓰던 문제를 막습니다.

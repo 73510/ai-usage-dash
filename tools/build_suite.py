@@ -83,7 +83,7 @@ def windows(arch, output, cache, release=False):
         '-DICON='+str(DASH / 'web/icon.ico'), str(PACKAGING / 'installer.nsi')],check=True)
     if release: release_signing.sign_windows(temporary)
     temporary.replace(installer)
-    installer.with_suffix('.exe.sha256').write_text(sha256(installer)+'  '+installer.name+'\n')
+    installer.with_suffix('.exe.sha256').write_text(sha256(installer)+'  '+installer.name+'\n',newline='\n')
     print('Built:', installer, flush=True)
 
 
@@ -137,7 +137,7 @@ def mac(output, cache, release=False):
     subprocess.run(['hdiutil','verify',str(temporary)],check=True,stdout=subprocess.DEVNULL)
     if release: release_signing.notarize_dmg(temporary)
     temporary.replace(artifact)
-    artifact.with_suffix('.dmg.sha256').write_text(sha256(artifact)+'  '+artifact.name+'\n')
+    artifact.with_suffix('.dmg.sha256').write_text(sha256(artifact)+'  '+artifact.name+'\n',newline='\n')
     print('Built:',artifact,flush=True)
 
 

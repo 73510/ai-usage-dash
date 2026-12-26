@@ -12,9 +12,34 @@ except ImportError:
     psutil = None
 
 GONE = () if psutil is None else (psutil.Error, OSError)
-_previous = {}      # (pid, create time) -> CPU seconds at _sampled
+_previous = {}      # (pid, create time) -> CPU seconds at _sampled; chats add a third "chat" item
 _sampled = None
 _libproc = None
+_tick = None
+
+
+def cpu_seconds(process):
+    """(own, finished children): CPU time so far. Commands that already exited are in the second.
+
+    A process collects the time of each child it waited for, including that child's own children.
+    """
+    if sys.platform == 'darwin':
+        data = _rusage(process.pid)
+        if data: return (data[2] + data[3]) * _tick, (data[12] + data[13]) * _tick
+    times = process.cpu_times()
+    return times.user + times.system, getattr(times, 'children_user', 0) + getattr(times, 'children_system', 0)
+
+
+def _rusage(pid):
+    """rusage_info_v1: uuid[16], ten uint64 (times first, footprint eighth), six for finished children."""
+    global _libproc, _tick
+    if _libproc is None:
+        base = (ctypes.c_uint32 * 2)()
+        ctypes.CDLL('/usr/lib/libSystem.dylib').mach_timebase_info(base)
+        _tick = base[0] / base[1] / 1e9  # times are in Mach ticks, not nanoseconds
+        _libproc = ctypes.CDLL('/usr/lib/libproc.dylib')
+    data = (ctypes.c_uint64 * 18)()
+    return data if _libproc.proc_pid_rusage(pid, 1, ctypes.byref(data)) == 0 else None
 
 
 def footprint(process):
@@ -22,12 +47,9 @@ def footprint(process):
 
     Resident size would show an idle chat at a few MB although its memory is only compressed.
     """
-    global _libproc
     if sys.platform == 'darwin':
-        if _libproc is None: _libproc = ctypes.CDLL('/usr/lib/libproc.dylib')
-        # rusage_info_v0: uuid[16], then ten uint64; ri_phys_footprint is the eighth.
-        data = (ctypes.c_uint64 * 12)()
-        if _libproc.proc_pid_rusage(process.pid, 0, ctypes.byref(data)) == 0: return data[2 + 7]
+        data = _rusage(process.pid)
+        if data: return data[2 + 7]
     return process.memory_info().rss
 
 
@@ -114,21 +136,23 @@ def status():
     now, wall = time.monotonic(), time.time()
     elapsed = now - _sampled if _sampled is not None else None
     # Too old a baseline would show a long-past average.
-    if elapsed is not None and not .2 < elapsed < 15: elapsed = None
+    if elapsed is not None and not .2 < elapsed < 30: elapsed = None
     current, result = {}, []
     for chat, pids in chats.items():
-        try: info = session(chat, psutil.Process(chat).create_time())
+        try: created = psutil.Process(chat).create_time()
         except GONE: continue
+        info = session(chat, created)
         members = list(pids)
         for orphan in orphans.get(info.get('sessionId'), ()):
             members += tree(children, orphan)
-        rows = []
+        rows, total = [], 0
         for pid in dict.fromkeys(members):
             try:
                 process = psutil.Process(pid)
                 key = (pid, process.create_time())
-                times = process.cpu_times()
-                used = current[key] = times.user + times.system
+                used, finished = cpu_seconds(process)
+                current[key] = used
+                total += used + finished
                 cpu = None
                 if elapsed:
                     # A process younger than the baseline did all of its work since then.
@@ -137,12 +161,19 @@ def status():
                 rows.append({'name': label(process), 'memory': footprint(process), 'cpu': cpu})
             except GONE: pass
         if not rows: continue
+        # From the totals, so commands that started and ended between two samples count too.
+        # A detached process that exits takes its time with it; that is not negative load.
+        key = (chat, created, 'chat')
+        current[key] = total
+        cpu = None
+        if elapsed and key in _previous:
+            cpu = round(max(0, total - _previous[key]) / elapsed / (psutil.cpu_count() or 1) * 100, 1)
         folder = Path(info['cwd']).name if info.get('cwd') else ''
         result.append({'pid': chat, 'title': info.get('name') or '제목 없는 채팅', 'folder': folder,
                        'state': info.get('status'), 'processes': len(rows),
                        'memory': sum(row['memory'] for row in rows),
-                       'cpu': None if elapsed is None else round(sum(row['cpu'] for row in rows), 1),
+                       'cpu': cpu, 'cpu_seconds': round(total),
                        'top': [{**row, 'cpu': None if row['cpu'] is None else round(row['cpu'], 1)}
                                for row in sorted(rows, key=lambda row: -row['memory'])[:12]]})
     _previous, _sampled = current, now
-    return sorted(result, key=lambda row: -row['memory'])
+    return sorted(result, key=lambda row: -row['cpu_seconds'])

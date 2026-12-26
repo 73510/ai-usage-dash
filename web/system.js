@@ -3,6 +3,8 @@
   const byId = id => document.getElementById(id);
   const size = bytes => bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(1) + 'GB' : Math.round(bytes / 1024 ** 2) + 'MB';
   const load = value => value === null ? '측정 중' : value.toFixed(1) + '%';
+  const spent = seconds => seconds < 60 ? seconds + '초' : seconds < 3600 ? Math.round(seconds / 60) + '분' :
+    `${Math.floor(seconds / 3600)}시간 ${Math.round(seconds % 3600 / 60)}분`;
   const states = {busy: '작업 중', idle: '대기', waiting: '답변 기다림'};
   const opened = new Set();
   let timer = 0, running = false;
@@ -31,12 +33,13 @@
     name.append(node('b', '', chat.title),
       node('small', '', [chat.folder, states[chat.state], `프로세스 ${chat.processes}개`].filter(Boolean).join(' · ')));
     head.append(node('span', 'dot' + (chat.state === 'busy' ? ' on' : '')), name,
-      node('span', 'num ram', size(chat.memory)), node('span', 'num cpu', load(chat.cpu)));
+      node('span', 'num ram', size(chat.memory)), node('span', 'num cpu', load(chat.cpu)),
+      node('span', 'num spent', spent(chat.cpu_seconds)));
     row.append(head);
     const list = node('div', 'chat-processes');
     for (const process of chat.top) {
       const line = node('div');
-      line.append(node('span', '', process.name), node('span', 'num ram', size(process.memory)), node('span', 'num cpu', load(process.cpu)));
+      line.append(node('span', '', process.name), node('span', 'num ram', size(process.memory)), node('span', 'num cpu', load(process.cpu)), node('span', 'spent'));
       list.append(line);
     }
     if (chat.processes > chat.top.length) list.append(node('div', 'more', `외 ${chat.processes - chat.top.length}개`));
@@ -60,15 +63,17 @@
     const cpus = chats.map(chat => chat.cpu);
     byId('chat-total').textContent = chats.length ? `${chats.length}개 합계 · RAM ${size(chats.reduce((sum, chat) => sum + chat.memory, 0))} · CPU ${
       load(cpus.includes(null) ? null : cpus.reduce((sum, value) => sum + value, 0))}` : '';
+    byId('chat-columns').hidden = !chats.length;
     byId('chat-list').replaceChildren(...(chats.length ? chats.map(chatRow) :
       [node('p', 'sub', 'Cursor에서 실행 중인 Claude 채팅이 없습니다.')]));
   }
-  const active = () => document.body.dataset.tab === 'system' && !document.hidden;
+  // Not paused while hidden: a Stage Manager thumbnail counts as hidden but is still being read.
+  const active = () => document.body.dataset.tab === 'system';
   async function update() {
     clearTimeout(timer);
     if (running || !active()) return;
     running = true;
-    let next = 2000;
+    let next = document.hidden ? 5000 : 2000;
     const state = byId('system-state');
     try {
       const response = await fetch('/api/system');
@@ -76,7 +81,7 @@
       const data = await response.json();
       if (data.available) {
         render(data);
-        state.textContent = '2초마다 갱신';
+        state.textContent = `${new Date().toLocaleTimeString([], {hour12: false})} 갱신`;
         byId('system-body').hidden = false;
       } else {
         state.textContent = '이 실행 방식에서는 시스템 정보를 읽을 수 없습니다. 설치된 앱에서 여세요.';
@@ -99,4 +104,5 @@
     button.addEventListener('click', () => select(button.dataset.tab));
   }
   document.addEventListener('visibilitychange', () => void update());
+  window.addEventListener('focus', () => void update());
 })();

@@ -39,6 +39,16 @@ class ChatTests(unittest.TestCase):
         del block
 
     @unittest.skipIf(chats.psutil is None or os.name == 'nt', 'needs psutil on POSIX')
+    def test_finished_commands_keep_counting(self):
+        me = chats.psutil.Process()
+        before = chats.cpu_seconds(me)
+        burn = 'import time\nwhile time.process_time() < .5: pass'
+        subprocess.run(['/bin/sh', '-c', f'"{sys.executable}" -c "{burn}"; true'], check=True)
+        after = chats.cpu_seconds(me)
+        self.assertTrue(.45 < after[1] - before[1] < 1.5, (before, after))
+        self.assertLess(after[0] - before[0], .3)
+
+    @unittest.skipIf(chats.psutil is None or os.name == 'nt', 'needs psutil on POSIX')
     def test_detached_process_is_found_by_its_session(self):
         # The shell exits at once, leaving the interpreter to launchd/init.
         command = f'"{sys.executable}" -c "import time; time.sleep(20)" >/dev/null 2>&1 & echo $!'

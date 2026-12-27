@@ -133,7 +133,10 @@ def mac(output, cache, release=False):
     artifact = output / f'AIUsageDash-{VERSION}-macos-{arch}.dmg'
     temporary=artifact.with_name(artifact.stem+'.building.dmg')
     subprocess.run(['codesign','--verify','--deep','--strict',str(app)],check=True)
-    subprocess.run(['hdiutil','create','-volname','AI Usage Dash','-srcfolder',str(dmgstage),'-ov','-format','UDZO',str(temporary)],check=True)
+    # hdiutil sometimes sizes the image too small for its own source and then fails with
+    # "No space left on device". The spare room is empty and compresses away.
+    used = int(subprocess.check_output(['du','-sk',str(dmgstage)],text=True).split()[0]) // 1024
+    subprocess.run(['hdiutil','create','-volname','AI Usage Dash','-srcfolder',str(dmgstage),'-size',f'{used * 5 // 4 + 64}m','-ov','-format','UDZO',str(temporary)],check=True)
     subprocess.run(['hdiutil','verify',str(temporary)],check=True,stdout=subprocess.DEVNULL)
     if release: release_signing.notarize_dmg(temporary)
     temporary.replace(artifact)

@@ -7,7 +7,9 @@
     `${Math.floor(seconds / 3600)}시간 ${Math.round(seconds % 3600 / 60)}분`;
   const states = {busy: '작업 중', idle: '대기', waiting: '답변 기다림'};
   const opened = new Set();
-  let timer = 0, running = false;
+  let timer = 0, running = false, held = false;
+  let resource = null;            // which card is expanded: 'memory', 'cpu' or null
+  let asking = null, asked = 0;   // the force-quit button waiting for its second click
 
   function node(tag, cls, text) {
     const item = document.createElement(tag);
@@ -24,6 +26,61 @@
     const [first, second] = box.querySelectorAll('.bot span');
     first.textContent = left; second.textContent = right;
   }
+  function quitButton(id, name, targets, warning) {
+    const button = node('button', 'quit');
+    button.type = 'button';
+    const waiting = asking === id && Date.now() - asked < 6000;
+    button.textContent = waiting ? '정말 종료?' : '강제 종료';
+    button.classList.toggle('sure', waiting);
+    button.title = warning || `${name} 강제 종료 · 저장하지 않은 내용은 사라집니다`;
+    button.setAttribute('aria-label', button.title);
+    button.addEventListener('click', async event => {
+      event.preventDefault(); event.stopPropagation();
+      const message = byId('process-message');
+      if (!(asking === id && Date.now() - asked < 6000)) {
+        asking = id; asked = Date.now();
+        for (const other of document.querySelectorAll('#system-panel .quit.sure')) { other.classList.remove('sure'); other.textContent = '강제 종료'; }
+        button.classList.add('sure'); button.textContent = '정말 종료?';
+        message.textContent = warning || `${name}: 저장하지 않은 내용은 사라집니다. 한 번 더 누르면 종료합니다.`;
+        return;
+      }
+      asking = null; button.disabled = true; button.textContent = '종료 중';
+      try {
+        const response = await fetch('/api/processes/kill', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-AIUsage-Request': '1'},
+          body: JSON.stringify({targets})});
+        const data = await response.json();
+        message.textContent = `${name}: ${response.ok ? data.message : data.error}`;
+      } catch { message.textContent = `${name}: 종료 요청을 보내지 못했습니다.`; }
+      void update();
+    });
+    return button;
+  }
+  function processRow(item) {
+    const row = node('div', 'process');
+    const name = node('span', 'chat-name');
+    const detail = [item.count > 1 ? `프로세스 ${item.count}개` : '', item.chat ? `채팅: ${item.chat}` : '', item.hint].filter(Boolean).join(' · ');
+    name.append(node('b', '', item.name));
+    if (detail) name.append(node('small', '', detail));
+    const ram = node('span', 'num ram' + (resource === 'memory' ? ' key' : ''), size(item.memory));
+    const cpu = node('span', 'num cpu' + (resource === 'cpu' ? ' key' : ''), load(item.cpu));
+    row.append(name, ram, cpu, item.locked ? node('span', 'locked', item.locked) : quitButton('app:' + item.id, item.name, item.targets,
+      item.chat && item.name === 'claude' ? `Claude 채팅 "${item.chat}"이 중단됩니다. 한 번 더 누르면 종료합니다.` :
+      item.name === 'Cursor' ? 'Cursor와 그 안의 채팅이 모두 중단되고, 저장하지 않은 내용은 사라집니다. 한 번 더 누르면 종료합니다.' : ''));
+    return row;
+  }
+  function renderProcesses(data) {
+    if (!resource || !data.available) return;
+    byId('process-title').textContent = resource === 'memory' ? 'RAM을 많이 쓰는 앱' : 'CPU를 많이 쓰는 앱';
+    byId('process-list').replaceChildren(...data[resource].map(processRow));
+  }
+  function expand(name) {
+    resource = resource === name ? null : name;
+    asking = null; byId('process-message').textContent = '';
+    byId('process-panel').hidden = !resource;
+    if (resource) { byId('process-title').textContent = '측정 중…'; byId('process-list').replaceChildren(); }
+    for (const key of ['cpu', 'memory']) byId('system-' + key).setAttribute('aria-expanded', String(resource === key));
+    void update();
+  }
   function chatRow(chat) {
     const row = node('details', 'chat');
     row.open = opened.has(chat.pid);
@@ -39,7 +96,9 @@
     const list = node('div', 'chat-processes');
     for (const process of chat.top) {
       const line = node('div');
-      line.append(node('span', '', process.name), node('span', 'num ram', size(process.memory)), node('span', 'num cpu', load(process.cpu)), node('span', 'spent'));
+      line.append(node('span', '', process.name), node('span', 'num ram', size(process.memory)), node('span', 'num cpu', load(process.cpu)),
+        quitButton(`chat:${process.target.pid}:${process.target.created}`, process.name, [process.target],
+          process.target.pid === chat.pid ? `Claude 채팅 "${chat.title}"이 중단됩니다. 한 번 더 누르면 종료합니다.` : ''));
       list.append(line);
     }
     if (chat.processes > chat.top.length) list.append(node('div', 'more', `외 ${chat.processes - chat.top.length}개`));
@@ -80,7 +139,9 @@
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const data = await response.json();
       if (data.available) {
-        render(data);
+        const list = resource ? await (await fetch('/api/processes')).json() : null;
+        // Replacing a button between press and release would swallow the click.
+        if (!held) { render(data); if (list) renderProcesses(list); }
         state.textContent = `${new Date().toLocaleTimeString([], {hour12: false})} 갱신`;
         byId('system-body').hidden = false;
       } else {
@@ -103,6 +164,15 @@
   for (const button of document.querySelectorAll('#tabs button')) {
     button.addEventListener('click', () => select(button.dataset.tab));
   }
+  for (const name of ['cpu', 'memory']) {
+    const card = byId('system-' + name);
+    card.addEventListener('click', () => expand(name));
+    card.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); expand(name); }
+    });
+  }
+  byId('system-panel').addEventListener('pointerdown', () => { held = true; });
+  for (const name of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(name, () => setTimeout(() => { held = false; }, 0));
   document.addEventListener('visibilitychange', () => void update());
   window.addEventListener('focus', () => void update());
 })();

@@ -115,6 +115,25 @@ def detached(table):
     return found
 
 
+def title(chat):
+    try: return session(chat, psutil.Process(chat).create_time()).get('name') or '제목 없는 채팅'
+    except GONE: return '제목 없는 채팅'
+
+
+def members(table):
+    """[(chat pid, [pids])] including processes that outlived the command that started them."""
+    chats, children = group(table), children_of(table)
+    orphans = detached(table) if chats else {}
+    result = []
+    for chat, pids in chats.items():
+        try: owner = session(chat, psutil.Process(chat).create_time()).get('sessionId')
+        except GONE: continue
+        found = list(pids)
+        for orphan in orphans.get(owner, ()): found += tree(children, orphan)
+        result.append((chat, list(dict.fromkeys(found))))
+    return result
+
+
 def label(process):
     """A recognizable short name. Full command lines are left out: they can hold secrets."""
     name = process.name()
@@ -130,23 +149,17 @@ def status():
     global _previous, _sampled
     if psutil is None: return []
     table = {p.pid: (p.info['ppid'], p.info['name'] or '') for p in psutil.process_iter(['ppid', 'name'])}
-    chats = group(table)
-    children = children_of(table)
-    orphans = detached(table) if chats else {}
     now, wall = time.monotonic(), time.time()
     elapsed = now - _sampled if _sampled is not None else None
     # Too old a baseline would show a long-past average.
     if elapsed is not None and not .2 < elapsed < 30: elapsed = None
     current, result = {}, []
-    for chat, pids in chats.items():
+    for chat, pids in members(table):
         try: created = psutil.Process(chat).create_time()
         except GONE: continue
         info = session(chat, created)
-        members = list(pids)
-        for orphan in orphans.get(info.get('sessionId'), ()):
-            members += tree(children, orphan)
         rows, total = [], 0
-        for pid in dict.fromkeys(members):
+        for pid in pids:
             try:
                 process = psutil.Process(pid)
                 key = (pid, process.create_time())
@@ -158,7 +171,7 @@ def status():
                     # A process younger than the baseline did all of its work since then.
                     before = _previous.get(key, 0 if wall - key[1] <= elapsed + 1 else used)
                     cpu = max(0, used - before) / elapsed / (psutil.cpu_count() or 1) * 100
-                rows.append({'name': label(process), 'memory': footprint(process), 'cpu': cpu})
+                rows.append({'name': label(process), 'target': {'pid': pid, 'created': key[1]}, 'memory': footprint(process), 'cpu': cpu})
             except GONE: pass
         if not rows: continue
         # From the totals, so commands that started and ended between two samples count too.

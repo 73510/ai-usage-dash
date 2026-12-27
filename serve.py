@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from aiusage import config, report, storage, system, update, usage  # noqa: E402
+from aiusage import config, processes, report, storage, system, update, usage  # noqa: E402
 from aiusage.accounts import AccountManager, login_required, profile  # noqa: E402
 from aiusage.version import VERSION
 
@@ -98,6 +98,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if path == '/api/update':
             self._json(200, update.status())
             return
+        if path == '/api/processes':
+            self._json(200, processes.status())
+            return
         if path == '/api/system':
             self._json(200, system.status())
             return
@@ -129,7 +132,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path != '/api/refresh':
             try:
                 size = int(self.headers.get('Content-Length', '0'))
-                if not 0 < size <= 8192:
+                # A browser can have hundreds of processes to name.
+                if not 0 < size <= (32768 if self.path == '/api/processes/kill' else 8192):
                     raise ValueError('요청 크기가 올바르지 않습니다.')
                 body = json.loads(self.rfile.read(size))
                 if not isinstance(body, dict):
@@ -140,6 +144,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     import suite
                     suite.quit_agent(self.server.root, controller, restore=self.path != '/api/agent/update-stop')
                     result = {'ok': True}
+                elif self.path == '/api/processes/kill':
+                    result = processes.kill(body.get('targets'))
                 elif self.path == '/api/router/connect' and controller:
                     result = controller.connect(body.get('client'))
                 elif self.path == '/api/router/restore' and controller:
@@ -214,7 +220,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         request = str(args[0]) if args else ""
         # The system panel polls every 2 seconds; logging it would only grow agent.log.
-        if sys.stderr and "/api/" in request and "/api/system" not in request:
+        if sys.stderr and "/api/" in request and "GET /api/system" not in request and "GET /api/processes" not in request:
             super().log_message(fmt, *args)
 
 

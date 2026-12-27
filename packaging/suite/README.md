@@ -5,10 +5,10 @@
 
 ## 설치
 
-- Windows Intel/AMD: `AIUsageDash-2.0.7-windows-x64-Setup.exe`
-- Windows ARM64: `AIUsageDash-2.0.7-windows-arm64-Setup.exe`
-- macOS Apple Silicon: `AIUsageDash-2.0.7-macos-arm64.dmg` → 앱을 Applications로 드래그
-- macOS Intel: `AIUsageDash-2.0.7-macos-intel.dmg`
+- Windows Intel/AMD: `AIUsageDash-2.0.8-windows-x64-Setup.exe`
+- Windows ARM64: `AIUsageDash-2.0.8-windows-arm64-Setup.exe`
+- macOS Apple Silicon: `AIUsageDash-2.0.8-macos-arm64.dmg` → 앱을 Applications로 드래그
+- macOS Intel: `AIUsageDash-2.0.8-macos-intel.dmg`
 
 Windows는 관리자 권한·Python·Node 별도 설치가 필요 없습니다. 기본 설치된 Microsoft Edge를
 독립 앱 창으로 사용합니다. macOS는 기존 WebKit 기반 앱 창을 유지합니다.
@@ -41,7 +41,8 @@ Edu 계정의 Astra는 제외합니다. 계정별 사용 중지·재개와 목�
 
 **시스템** 탭은 CPU·RAM 사용률과 온도(Apple Silicon)를 2초마다 보여 줍니다. Cursor에서 실행 중인 Claude 채팅마다
 그 채팅이 실행한 프로세스까지 합친 RAM·CPU를 표시하며, 채팅을 누르면 내역이 보입니다.
-RAM은 압축·스왑된 부분을 포함하고 CPU는 전체 코어 기준입니다. 이 값들은 이 컴퓨터에서만 읽고 외부로 보내지 않습니다.
+RAM은 압축·스왑된 부분을 포함하고 CPU는 전체 코어 기준입니다. CPU나 메모리 칸을 누르면 많이 쓰는 앱과 프로세스가 나오고, **강제 종료**를 두 번 눌러 끝낼 수 있습니다.
+시스템 프로세스와 이 앱(라우터 포함)은 종료할 수 없습니다. 이 값들은 이 컴퓨터에서만 읽고 외부로 보내지 않습니다.
 
 창을 열 때마다 공개 저장소의 버전 번호를 확인하고, 새 버전이 있으면 화면 위에 표시합니다.
 
@@ -115,3 +116,5 @@ Codex는 설치된 VS Code/Cursor 확장의 실행 파일도 탐색합니다. WS
 2.0.6은 시스템 탭(CPU·RAM·온도, Cursor의 Claude 채팅별 사용량)과 새 버전 알림을 추가합니다. 대시보드가 중지하거나 한도로 막은 계정의 복사 토큰도 게이트웨이에서 빼 두어, 게이트웨이가 이를 반복 확인하며 CPU를 쓰던 문제를 막습니다.
 
 2.0.7은 창이 스테이지 매니저 썸네일이거나 가려져 있을 때 시스템 탭 갱신이 멈추던 문제를 고치고, 채팅마다 이미 끝난 명령까지 합친 누적 CPU 시간을 표시합니다. 짧게 끝난 명령도 현재 CPU에 반영합니다.
+
+2.0.8은 시스템 탭의 CPU·메모리 칸을 펼쳐 많이 쓰는 앱을 보고 강제 종료하는 기능을 추가합니다. 채팅 내역의 프로세스도 종료할 수 있습니다.

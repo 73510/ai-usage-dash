@@ -5,10 +5,10 @@
 
 ## 설치
 
-- Windows Intel/AMD: `AIUsageDash-2.0.8-windows-x64-Setup.exe`
-- Windows ARM64: `AIUsageDash-2.0.8-windows-arm64-Setup.exe`
-- macOS Apple Silicon: `AIUsageDash-2.0.8-macos-arm64.dmg` → 앱을 Applications로 드래그
-- macOS Intel: `AIUsageDash-2.0.8-macos-intel.dmg`
+- Windows Intel/AMD: `AIUsageDash-2.0.9-windows-x64-Setup.exe`
+- Windows ARM64: `AIUsageDash-2.0.9-windows-arm64-Setup.exe`
+- macOS Apple Silicon: `AIUsageDash-2.0.9-macos-arm64.dmg` → 앱을 Applications로 드래그
+- macOS Intel: `AIUsageDash-2.0.9-macos-intel.dmg`
 
 Windows는 관리자 권한·Python·Node 별도 설치가 필요 없습니다. 기본 설치된 Microsoft Edge를
 독립 앱 창으로 사용합니다. macOS는 기존 WebKit 기반 앱 창을 유지합니다.
@@ -116,5 +116,9 @@ Codex는 설치된 VS Code/Cursor 확장의 실행 파일도 탐색합니다. WS
 2.0.6은 시스템 탭(CPU·RAM·온도, Cursor의 Claude 채팅별 사용량)과 새 버전 알림을 추가합니다. 대시보드가 중지하거나 한도로 막은 계정의 복사 토큰도 게이트웨이에서 빼 두어, 게이트웨이가 이를 반복 확인하며 CPU를 쓰던 문제를 막습니다.
 
 2.0.7은 창이 스테이지 매니저 썸네일이거나 가려져 있을 때 시스템 탭 갱신이 멈추던 문제를 고치고, 채팅마다 이미 끝난 명령까지 합친 누적 CPU 시간을 표시합니다. 짧게 끝난 명령도 현재 CPU에 반영합니다.
+
+2.0.9는 라우터에 연결한 채로 Claude Code 음성 인식을 쓸 수 있게 합니다. Claude 로그인이 있으면 로그인을 유지한 채
+라우터 키를 별도 헤더로 보내고, 로그인이 없으면 이전 방식으로 연결해 채팅을 유지합니다. 로그인 상태가 바뀌면 1분 안에
+따라가며, 음성 인식에는 `claude auth login`과 IDE 새로고침이 필요합니다. 음성은 라우터를 거치지 않고 로그인한 계정으로 처리됩니다.
 
 2.0.8은 시스템 탭의 CPU·메모리 칸을 펼쳐 많이 쓰는 앱을 보고 강제 종료하는 기능을 추가합니다. 채팅 내역의 프로세스도 종료할 수 있습니다.

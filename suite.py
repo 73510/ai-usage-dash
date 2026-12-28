@@ -220,6 +220,8 @@ def run(root, assets, no_refresh=False):
                                         collector=OwnedProcess(command('--collect','--data-dir',root,*(['--manual'] if requested else [])),cwd=root,output=output)
                                     if instant>=next_local:
                                         bridge.sync(); next_local=instant+60
+                                        try: bridge.sync_claude_logins()
+                                        except Exception as exc: logger.warning('Claude login sync deferred: %s',type(exc).__name__)
                                         import extension_ui
                                         try: extension_ui.ensure_installed(bridge.router)
                                         except Exception: bridge.badge_warning=BADGE_PENDING

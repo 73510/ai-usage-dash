@@ -68,6 +68,7 @@
   section.innerHTML = '<div class="rt-head"><h2>자동 계정 전환</h2><span id="router-collection" class="hint sub"></span></div>' +
     '<p id="router-summary" class="rt-summary">엔진 연결 중…</p>' +
     '<div id="router-clients" class="rt-clients"></div>' +
+    '<p id="router-voice" class="rt-summary" hidden></p>' +
     '<div id="router-accounts" class="rt-cards"></div>' +
     '<p id="router-message" class="rt-message" role="status"></p>';
   document.querySelector('header').after(section);
@@ -119,6 +120,15 @@
     chip.append(el('span', 'dot' + (active ? ' ok' : '')), el('span', '', names[client]), el('span', 'act', active ? '연결됨 · 해제' : '연결'));
     chip.onclick = () => act('router/' + (active ? 'restore' : 'connect'), {client});
     return chip;
+  }
+  function showVoice(voice) {
+    const line = document.getElementById('router-voice');
+    const rows = Object.entries(voice || {});
+    line.hidden = !rows.length;
+    const missing = rows.filter(([, signedIn]) => !signedIn).map(([client]) => names[client]);
+    line.textContent = missing.length
+      ? `음성 인식 꺼짐 (${missing.join(', ')}) · 터미널에서 claude auth login으로 로그인하면 1분 안에 연결 방식이 바뀝니다. 그다음 IDE에서 Developer: Reload Window를 실행하세요.`
+      : '음성 인식 사용 가능 · 마이크 버튼이 안 보이면 IDE에서 Developer: Reload Window를 실행하세요.';
   }
   function limitEditor(account) {
     const box = el('div', 'rt-limits');
@@ -209,6 +219,7 @@
       for (const client of new Set([...(data.available_clients || []), ...(data.clients || [])])) {
         clients.append(clientChip(client, (data.clients || []).includes(client)));
       }
+      showVoice(data.voice);
       const accounts = document.getElementById('router-accounts'); accounts.replaceChildren();
       for (const provider of ['claude','codex']) {
         const rows = (data.accounts || []).filter(a => a.provider === provider);

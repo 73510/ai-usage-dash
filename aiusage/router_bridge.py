@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 
-from . import storage, usage
+from . import claude_auth, storage, usage
 
 EDITORS = {'.cursor': 'Cursor', '.vscode': 'VS Code'}
 PROVIDERS = {'claude': 'Claude Code', 'codex': 'Codex'}
@@ -43,6 +43,7 @@ class Router:
         self.log = None
         self.error = None
         self.badge_warning = None
+        self.voice = {}
         self.retired = []
         self.migration_committed = False
         self.original_policy = None
@@ -163,6 +164,24 @@ class Router:
             self.error = None
             return result
 
+    def claude_signed_in(self, client):
+        directory = self.router.claude_config_dir(client)
+        return claude_auth.signed_in(Path(directory) if directory else claude_auth.DEFAULT_CONFIG_DIR)
+
+    def sync_claude_logins(self):
+        """Keep voice dictation available while routed, and chats working after a sign-out."""
+        with self.guard:
+            voice = {}
+            for client in list(self.router.state().get('activations', {})):
+                if client == 'codex': continue
+                signed_in = self.claude_signed_in(client)
+                if signed_in is None:
+                    if client in self.voice: voice[client] = self.voice[client]
+                    continue
+                self.router.sync_claude_login(client, signed_in)
+                voice[client] = signed_in
+            self.voice = voice
+
     def connect(self, client):
         if client not in ('codex', 'claude-cursor', 'claude-vscode'):
             raise ValueError('연결할 확장을 선택하세요.')
@@ -172,7 +191,11 @@ class Router:
             for _ in range(30):
                 if self.router.ready_for(provider): break
                 time.sleep(.1)
-            self.router.activate(client)
+            if client == 'codex':
+                self.router.activate(client)
+            else:
+                self.router.activate(client, bool(self.claude_signed_in(client)))
+                self.sync_claude_logins()
             try:
                 import extension_ui
                 extension_ui.install(self.router)
@@ -235,6 +258,7 @@ class Router:
                 if any(h == host and p == 'claude' for h, _, p in installed): available.append(name)
             return {'running': self.child is not None and self.child.poll() is None, 'clients': clients,
                     'available_clients': available, 'accounts': rows, 'error': self.error,
+                    'voice': {client: self.voice[client] for client in clients if client in self.voice},
                     'badge_warning': self.badge_warning, 'strategy': payload.get('strategy', 'most-weekly-remaining'),
                     'collection': usage.status(self.root)}
 

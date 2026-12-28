@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 from pathlib import Path
 from .process import cli_command
@@ -163,3 +164,16 @@ def read_credentials(config_dir: Path) -> tuple[dict | None, str | None, str | N
     if payload is not None:
         return payload, ".credentials.json", None
     return None, None, f"not logged in: {error}"
+
+
+def signed_in(config_dir: Path) -> bool | None:
+    """Whether Claude Code can use this profile's claude.ai login; None when the store did not answer."""
+    payload, _, error = read_credentials(config_dir)
+    if payload is None:
+        return None if "timed out" in (error or "") else False
+    oauth = payload.get("claudeAiOauth")
+    # Claude Code blanks the tokens, but keeps the entry, when a login ends.
+    if not isinstance(oauth, dict) or not oauth.get("refreshToken"):
+        return False
+    expires = oauth.get("refreshTokenExpiresAt")
+    return not isinstance(expires, (int, float)) or expires > time.time() * 1000

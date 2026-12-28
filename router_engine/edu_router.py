@@ -250,7 +250,69 @@ def codex_content(original, key):
     return changed
 
 
-def activate(kind):
+def claude_route_env(signed_in):
+    """Editor variables that route Claude Code.
+
+    ANTHROPIC_AUTH_TOKEN hides the stored claude.ai login, and Claude Code turns voice dictation off
+    without one. A signed-in profile therefore keeps its login, and the router key travels in its own
+    header. Without a login only the token keeps chats working.
+    """
+    key = read_json(DATA / 'secrets.json')['client_key']
+    credential = ({'name': 'ANTHROPIC_CUSTOM_HEADERS', 'value': 'X-Api-Key: ' + key} if signed_in
+                  else {'name': 'ANTHROPIC_AUTH_TOKEN', 'value': key})
+    return [{'name': 'ANTHROPIC_BASE_URL', 'value': base_url()}, credential]
+
+
+def editor_env(path):
+    path = Path(path)
+    text = path.read_text(encoding='utf-8', newline='') if path.exists() else '{}'
+    env = editor_jsonc.loads(text).get('claudeCode.environmentVariables') or []
+    if not isinstance(env, list) or any(not isinstance(x, dict) for x in env):
+        raise RuntimeError('Claude environment settings must be an array of objects.')
+    return text, env
+
+
+def claude_config_dir(kind):
+    """The profile this editor's Claude Code signs in with."""
+    _, env = editor_env(platform.editor_settings('Cursor' if kind == 'claude-cursor' else 'Code'))
+    return next((x['value'] for x in env if x.get('name') == 'CLAUDE_CONFIG_DIR' and x.get('value')), None)
+
+
+def managed_env(record, env):
+    """The variables this router put in env, or None when they were edited since.
+
+    An interrupted switch leaves either the previous or the new set in the editor file.
+    """
+    return next((rows for rows in (record['added_env'], record.get('previous_env'))
+                 if rows and all(row in env for row in rows)), None)
+
+
+def sync_claude_login(kind, signed_in):
+    """Follow a sign-in or sign-out of an already routed editor. True when its settings changed."""
+    st = state()
+    record = st.get('activations', {}).get(kind)
+    if not record or record.get('pending'):
+        return False
+    text, env = editor_env(record['path'])
+    current = managed_env(record, env)
+    if current is None:
+        return False
+    others = [x for x in env if x not in current]
+    own_headers = any(x.get('name') == 'ANTHROPIC_CUSTOM_HEADERS' for x in others)
+    wanted = claude_route_env(signed_in and not own_headers)
+    if current == wanted:
+        return False
+    # Record both sets first: a crash before or after the editor write stays restorable.
+    record.update(previous_env=current, added_env=wanted)
+    write_json(DATA / 'state.json', st)
+    atomic_write(record['path'], editor_jsonc.set_property(
+        text, 'claudeCode.environmentVariables', others + wanted))
+    del record['previous_env']
+    write_json(DATA / 'state.json', st)
+    return True
+
+
+def activate(kind, signed_in=False):
     provider = 'codex' if kind == 'codex' else 'claude'
     if not ready_for(provider):
         raise RuntimeError(f'No enabled {provider} account. First run: edu-router login {provider}')
@@ -264,7 +326,7 @@ def activate(kind):
             digest=hashlib.sha256(present.encode('utf-8')).hexdigest()
             if digest==record['original_sha256']:
                 del active[kind];write_json(DATA / 'state.json',st)
-                return activate(kind)
+                return activate(kind, signed_in)
             if digest!=record['updated_sha256']:
                 raise RuntimeError('Editor settings changed during a pending activation; existing files were preserved.')
             record.pop('pending',None);write_json(DATA / 'state.json',st)
@@ -289,8 +351,8 @@ def activate(kind):
             raise RuntimeError('Claude environment settings must be an array of objects.')
         if any(x.get('name') in CLIENT_ENV_NAMES for x in env):
             raise RuntimeError('Existing Claude routing credentials detected; original settings were not changed.')
-        additions = [{'name': 'ANTHROPIC_BASE_URL', 'value': base_url()},
-                     {'name': 'ANTHROPIC_AUTH_TOKEN', 'value': key}]
+        own_headers = any(x.get('name') == 'ANTHROPIC_CUSTOM_HEADERS' for x in env)
+        additions = claude_route_env(signed_in and not own_headers)
         updated = editor_jsonc.set_property(original, 'claudeCode.environmentVariables', env + additions)
         record = {'path': str(path), 'backup': backup(path, kind), 'original_env': old_env, 'added_env': additions}
     # Record recovery information before modifying the editor configuration.
@@ -340,10 +402,10 @@ def restore(kind):
         else:
             cfg = editor_jsonc.loads(text)
             env = cfg.get('claudeCode.environmentVariables', [])
-            for addition in record['added_env']:
-                if addition not in env:
-                    raise RuntimeError('Claude settings changed since activation; leaving newer settings untouched.')
-            env = [x for x in env if x not in record['added_env']]
+            managed = managed_env(record, env)
+            if managed is None:
+                raise RuntimeError('Claude settings changed since activation; leaving newer settings untouched.')
+            env = [x for x in env if x not in managed]
             if not env and record['original_env'] is None:
                 text = editor_jsonc.set_property(text, 'claudeCode.environmentVariables', remove=True)
             else:

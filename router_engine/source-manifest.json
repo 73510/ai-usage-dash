@@ -1,7 +1,7 @@
 {
-  "version": "2.0.8",
+  "version": "2.0.9",
   "files": {
-    "edu_router.py": "557daefdd83aa34f4c964d1db3d7438363a23b50dc9c3efea52d076edc7c9faa",
+    "edu_router.py": "caa84313a219dba3a4fbdfd9d8305b7055abae8d6591de95a54c2452eab8f622",
     "windows_service.py": "ed4626a597dca70b25a7b0022cdf5f6a9b0ee7969cab81dee8a700cd387519a8",
     "LICENSE": "879792e89cf1bdd6a8d446033ec87e30496f97dcafc4656dc53f641509b346a6",
     "router_platform.py": "dd0805d5b448ae816b57373e8960c481fd66489b6d37f71f2b3bf5fee790b2e9",

@@ -16,6 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from .. import pricing
+from ..log_cache import LogCache
 from ..util import (
     add_totals,
     blank_totals,
@@ -25,10 +26,25 @@ from ..util import (
     local_date,
     now_utc,
     parse_ts,
-    read_jsonl,
 )
 
 DEFAULT_CODEX_HOME = "~/.codex"
+
+
+NEEDLES = (b"session_meta", b"turn_context", b"token_count", b"token_usage_record")
+PAYLOAD_FIELDS = {"session_meta": ("cwd",), "turn_context": ("model",),
+                  "event_msg": ("type", "rate_limits"), "token_usage_record": ("usage", "response_id")}
+
+
+def _slim(record: dict) -> dict | None:
+    """Keep only what `collect` reads; prompts and replies never reach the cache."""
+    kind, payload = record.get("type"), record.get("payload")
+    if not isinstance(kind, str) or kind not in PAYLOAD_FIELDS or not isinstance(payload, dict):
+        return None
+    if kind == "event_msg" and payload.get("type") != "token_count":
+        return None
+    return {"timestamp": record.get("timestamp"), "type": kind,
+            "payload": {key: payload[key] for key in PAYLOAD_FIELDS[kind] if key in payload}}
 
 
 def _identity(codex_home: Path) -> dict:
@@ -127,11 +143,12 @@ def collect(account: dict, root: Path, since_days: int) -> dict:
     newest_limits_ts = None
     last_activity = None
 
+    logs = LogCache(root, sessions, NEEDLES, _slim)
     for path in sorted(sessions.rglob("*.jsonl")):
         result["meta"]["files"] += 1
         model = account.get("default_model") or "unknown"
         project = "unknown"
-        for record in read_jsonl(path):
+        for record in logs.records(path):
             ts = parse_ts(record.get("timestamp"))
             kind = record.get("type")
             payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
@@ -192,6 +209,8 @@ def collect(account: dict, root: Path, since_days: int) -> dict:
             add_totals(result["daily"][local_date(ts)], counts)
             add_totals(result["by_model"][model], counts)
             add_totals(result["by_project"][project], counts)
+
+    logs.prune()
 
     if newest_limits:
         result["quota"] = _quota_entries(newest_limits, newest_limits_ts)

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .. import pricing
 from ..claude_auth import read_credentials
+from ..log_cache import LogCache
 from ..util import (
     add_totals,
     blank_totals,
@@ -20,11 +21,33 @@ from ..util import (
     local_date,
     now_utc,
     parse_ts,
-    read_jsonl,
 )
 
 DEFAULT_CONFIG_DIR = "~/.claude"
 SYNTHETIC_MODELS = {"<synthetic>", "", None}
+
+
+NEEDLES = (b'"usage"', b'"quotaLimits"')
+USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_read_input_tokens",
+                "cache_creation_input_tokens", "cache_creation")
+
+
+def _slim(record: dict) -> dict | None:
+    """Keep only what `collect` reads; prompts and replies never reach the cache."""
+    kept = {}
+    if isinstance(record.get("quotaLimits"), dict):
+        kept["quotaLimits"] = {key: record["quotaLimits"].get(key)
+                               for key in ("rateLimitType", "status", "resetsAt")}
+    message = record.get("message")
+    if isinstance(message, dict) and isinstance(message.get("usage"), dict):
+        kept["message"] = {"id": message.get("id"), "model": message.get("model"),
+                           "usage": {key: message["usage"][key] for key in USAGE_FIELDS
+                                     if key in message["usage"]}}
+        kept["requestId"] = record.get("requestId")
+    if not kept:
+        return None
+    kept["timestamp"] = record.get("timestamp")
+    return kept
 
 
 def _identity(config_dir: Path) -> dict:
@@ -81,10 +104,11 @@ def collect(account: dict, root: Path, since_days: int) -> dict:
     latest_quota_ts = None
     last_activity = None
 
+    logs = LogCache(root, projects, NEEDLES, _slim)
     for path in projects.rglob("*.jsonl"):
         result["meta"]["files"] += 1
         project = path.parent.name
-        for record in read_jsonl(path):
+        for record in logs.records(path):
             ts = parse_ts(record.get("timestamp"))
 
             # Quota rejections are rare and worth keeping regardless of the window.
@@ -139,6 +163,8 @@ def collect(account: dict, root: Path, since_days: int) -> dict:
             add_totals(result["daily"][local_date(ts)], counts)
             add_totals(result["by_model"][model], counts)
             add_totals(result["by_project"][project], counts)
+
+    logs.prune()
 
     if latest_quota:
         result["quota"].append(

@@ -98,11 +98,8 @@ usage.collect(root,{'id':'test'},{'type':'claude_oauth','claude_config_dir':str(
             with patch('aiusage.usage.now', return_value=1000) as clock, patch('aiusage.usage._seed', return_value={}):
                 self.assertEqual(usage.status(root)['next_manual_at'], 0)
                 usage.collect(root, account, source, online, manual=True)
-                again = 1000 + usage.MANUAL_INTERVAL
-                self.assertEqual(usage.status(root)['next_manual_at'], again)
-                clock.return_value = again - 1
-                usage.collect(root, account, source, online, manual=True)
-                clock.return_value = again
+                self.assertEqual(usage.status(root)['next_manual_at'], 0)
+                again = clock.return_value = 1001  # No minimum gap between requested refreshes.
                 usage.collect(root, account, source, online)  # Automatic runs still wait for the slot.
                 self.assertEqual(calls, [1000])
                 errors.append('HTTP 429 Too Many Requests')

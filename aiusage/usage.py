@@ -10,8 +10,6 @@ from . import storage
 from .util import blank_totals, parse_ts
 
 INTERVAL = 1800
-# The refresh button may query ahead of the slot, but not more often than this per source.
-MANUAL_INTERVAL = 180
 ONLINE = {'claude_oauth', 'codex_appserver', 'anthropic_admin', 'openai_admin'}
 # A collector may report when its stored access token expires. The gateway routes with a
 # copy of that token and cannot renew it, so a renewal is attempted shortly before expiry
@@ -33,11 +31,9 @@ def renew_at(record):
 
 
 def manual_at(record):
-    """When a refresh the user asked for may query this source again. A rate-limited source
-    keeps its full slot, so pressing the button never prolongs an HTTP 429."""
-    if any('429' in str(error) for error in record.get('errors', [])): return record.get('next_at', 0)
-    last = max(record.get('attempted_at', 0), record.get('observed_at', 0))
-    return last + MANUAL_INTERVAL if last else 0
+    """When a refresh the user asked for may query this source: at once (0), except that a
+    rate-limited source keeps its full slot, so the button never prolongs an HTTP 429."""
+    return record.get('next_at', 0) if any('429' in str(error) for error in record.get('errors', [])) else 0
 
 
 def _legacy_key(source):

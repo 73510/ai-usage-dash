@@ -5,10 +5,10 @@
 
 ## 설치
 
-- Windows Intel/AMD: `AIUsageDash-2.0.9-windows-x64-Setup.exe`
-- Windows ARM64: `AIUsageDash-2.0.9-windows-arm64-Setup.exe`
-- macOS Apple Silicon: `AIUsageDash-2.0.9-macos-arm64.dmg` → 앱을 Applications로 드래그
-- macOS Intel: `AIUsageDash-2.0.9-macos-intel.dmg`
+- Windows Intel/AMD: `AIUsageDash-2.0.10-windows-x64-Setup.exe`
+- Windows ARM64: `AIUsageDash-2.0.10-windows-arm64-Setup.exe`
+- macOS Apple Silicon: `AIUsageDash-2.0.10-macos-arm64.dmg` → 앱을 Applications로 드래그
+- macOS Intel: `AIUsageDash-2.0.10-macos-intel.dmg`
 
 Windows는 관리자 권한·Python·Node 별도 설치가 필요 없습니다. 기본 설치된 Microsoft Edge를
 독립 앱 창으로 사용합니다. macOS는 기존 WebKit 기반 앱 창을 유지합니다.
@@ -55,7 +55,7 @@ macOS에서 대시보드 창은 하나만 열리며, 이미 열려 있으면 새
 에이전트와 자동 시작 등록을 종료합니다. 앱을 다시 열면 자동 시작도 다시 등록됩니다.
 
 외부 사용량 자동 조회는 계정 프로필별 **30분에 한 번**이며, 재로그인·동시 요청도 디스크에 저장한 조회 예약을 따릅니다.
-**새로고침**을 누르거나 앱 창을 열면 마지막 조회 후 3분이 지난 프로필을 바로 조회합니다. 429에는 마지막 성공값을 유지하고 즉시 재시도하지 않습니다.
+**새로고침**을 누르거나 앱 창을 열면 마지막 조회 시각과 관계없이 모든 프로필을 바로 조회합니다. 429에는 마지막 성공값을 유지하고 즉시 재시도하지 않습니다.
 로그인 직후에도 이전 조회 예약이 남아 있으면 다음 조회 시각까지 사용량 확인을 기다립니다.
 로컬 토큰·라우팅 동기화와 화면 갱신은 외부 사용량 조회를 추가하지 않습니다.
 
@@ -122,3 +122,5 @@ Codex는 설치된 VS Code/Cursor 확장의 실행 파일도 탐색합니다. WS
 따라가며, 음성 인식에는 `claude auth login`과 IDE 새로고침이 필요합니다. 음성은 라우터를 거치지 않고 로그인한 계정으로 처리됩니다.
 
 2.0.8은 시스템 탭의 CPU·메모리 칸을 펼쳐 많이 쓰는 앱을 보고 강제 종료하는 기능을 추가합니다. 채팅 내역의 프로세스도 종료할 수 있습니다.
+
+2.0.10은 새로고침의 3분 제한과 조회 직후 1분 대기를 없앱니다. 누를 때마다 바로 조회하므로 다시 로그인한 계정의 한도도 곧바로 표시됩니다. 호출 제한(HTTP 429)을 받은 계정은 이전처럼 예약 시각까지 기다립니다.

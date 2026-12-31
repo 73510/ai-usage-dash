@@ -214,8 +214,9 @@ def run(root, assets, no_refresh=False):
                                     due=status['next_refresh_at']
                                     if status['next_renewal_at']: due=min(due,status['next_renewal_at'])
                                     requested=(root / 'refresh.request').exists()
-                                    if not no_refresh and collector is None and instant>=retry_at and (
-                                            requested or not (root / 'data/usage.json').exists() or instant>=due):
+                                    # A request is consumed once, so it cannot loop and need not wait for retry_at.
+                                    if not no_refresh and collector is None and (requested or instant>=retry_at and (
+                                            not (root / 'data/usage.json').exists() or instant>=due)):
                                         (root / 'refresh.request').unlink(missing_ok=True)
                                         collector=OwnedProcess(command('--collect','--data-dir',root,*(['--manual'] if requested else [])),cwd=root,output=output)
                                     if instant>=next_local:

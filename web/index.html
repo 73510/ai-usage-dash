@@ -490,7 +490,7 @@ function render() {
   for (const w of messages) warns.append(el("li", null, esc(w)));
 
   document.getElementById("foot").innerHTML =
-    "한도 수치는 각 CLI가 쓰는 것과 같은 경로로 <b>30분에 한 번 조회</b>합니다. 새로고침을 누르면 마지막 조회 후 3분이 지난 계정을 바로 조회합니다 " +
+    "한도 수치는 각 CLI가 쓰는 것과 같은 경로로 <b>30분에 한 번 조회</b>합니다. 새로고침을 누르면 모든 계정을 바로 조회합니다 " +
     "(Claude: OAuth usage 엔드포인트 / Codex: app-server <code>account/rateLimits/read</code>). " +
     "토큰 수치는 로컬 로그 기준이라 그 PC에서 돌린 것만 집계됩니다. " +
     "터미널에서는 <code>python collect.py --print</code>.";
@@ -589,7 +589,7 @@ document.getElementById("refresh").addEventListener("click", async (event) => {
     if (reply.pending && next > Date.now() / 1000) {
       const at = new Date(next * 1000).toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
       // Kept across redraws: router.js reloads the page data on its own.
-      NOTICE = {text: `방금 조회한 값입니다 · ${at}부터 다시 조회할 수 있습니다`, until: next * 1000};
+      NOTICE = {text: `호출 제한(HTTP 429) 중입니다 · ${at}부터 다시 조회할 수 있습니다`, until: next * 1000};
       await load();
       return;
     }

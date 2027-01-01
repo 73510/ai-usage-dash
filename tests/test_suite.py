@@ -213,6 +213,22 @@ class AgentTests(unittest.TestCase):
                         self.assertEqual(child.poll(),code,(root/'test.log').read_text(errors='replace'))
                     finally:child.close()
                 self.assertNotIn('Fatal Python error',(root/'test.log').read_text(errors='replace'))
+    @unittest.skipUnless(sys.platform=='darwin','macOS watcher')
+    def test_mac_watcher_is_not_a_second_copy_of_the_app(self):
+        from aiusage.children import OwnedProcess
+        with tempfile.TemporaryDirectory() as directory, (Path(directory)/'test.log').open('wb') as output:
+            child=OwnedProcess(['/bin/sleep','60'],cwd=directory,output=output)
+            try:self.assertEqual(child.process.args[0],'/bin/bash')
+            finally:child.close()
+            self.assertIsNotNone(child.poll())
+    def test_gateway_memory_target_can_be_overridden(self):
+        sys.path.insert(0,str(ROOT/'router_engine'))
+        import router_platform
+        with patch.dict(os.environ):
+            os.environ.pop('GOMEMLIMIT',None)
+            self.assertEqual(router_platform.runtime_env(ROOT)['GOMEMLIMIT'],'80MiB')
+            os.environ['GOMEMLIMIT']='200MiB'
+            self.assertEqual(router_platform.runtime_env(ROOT)['GOMEMLIMIT'],'200MiB')
     def test_supervisor_recovers_after_agent_crash_and_releases_gateway(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

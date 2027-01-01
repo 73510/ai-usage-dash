@@ -98,8 +98,35 @@ def watch():
         else:_terminate(child)
 
 
+# The same job as watch() for macOS, where a second copy of the bundled Python costs 23 MB for
+# as long as the gateway runs. Job control (set -m) gives the command its own process group.
+SHELL_WATCH='''
+exec 3<&0 </dev/null
+set -m
+"$@" 3<&- &
+child=$!
+{
+    while read -r -u 3 _; do :; done
+    kill -TERM -- "-$child"
+    for _ in {1..40}; do kill -0 "$child" || exit; sleep .1; done
+    kill -KILL -- "-$child"
+} >/dev/null 2>&1 &
+reader=$!
+exec 3<&-
+wait "$child" 2>/dev/null
+code=$?
+{ kill -KILL -- "-$reader"; kill -TERM -- "-$child"; kill -KILL -- "-$child"; } 2>/dev/null
+exit "$code"
+'''
+
+
 class OwnedProcess:
     def __init__(self,command,*,cwd,output,env=None):
+        if sys.platform=='darwin':
+            # -p: ignore BASH_ENV and functions exported by the user's shell.
+            self.process=subprocess.Popen(['/bin/bash','-p','-c',SHELL_WATCH,'aiusage-watch',*map(str,command)],
+                cwd=cwd,env=env,stdin=subprocess.PIPE,stdout=output,stderr=subprocess.STDOUT,start_new_session=True)
+            return
         import suite
         options={'creationflags':subprocess.CREATE_NO_WINDOW} if os.name=='nt' else {'start_new_session':True}
         self.process=subprocess.Popen(suite.command('--child-watch'),cwd=cwd,

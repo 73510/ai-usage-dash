@@ -64,6 +64,10 @@ def hidden_process():
 
 def runtime_env(root):
     env = dict(os.environ)
+    # The gateway (Go) otherwise lets its heap double before collecting and keeps the pages:
+    # 36 requests of 2 MB peaked at 200 MB. 80 MiB halves that at the same CPU time and
+    # latency; 64 MiB and below doubled the CPU time. Soft limit, so large requests still pass.
+    env.setdefault('GOMEMLIMIT', '80MiB')
     if WINDOWS:
         extra = [str(root / 'runtime/node'), str(root.parent / 'runtime/node'), str(Path.home() / '.local/bin'), str(roaming_dir() / 'npm')]
         env['PATH'] = os.pathsep.join(extra + [env.get('PATH', '')])

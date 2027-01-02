@@ -8,7 +8,7 @@ from .version import VERSION
 
 # Plain file on the public repository: no login, and the request carries no account data.
 SOURCE = 'https://raw.githubusercontent.com/73510/ai-usage-dash/main/aiusage/version.py'
-DOWNLOAD = 'https://github.com/73510/ai-usage-dash/actions/workflows/release.yml'
+DOWNLOAD = 'https://github.com/73510/ai-usage-dash/releases/tag/preview'
 MIN_INTERVAL = 60  # seconds; reloading the page repeatedly shares one answer
 
 _lock = threading.Lock()

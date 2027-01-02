@@ -1,6 +1,19 @@
 # AI 구독 한도 대시보드
 
-## 2.0.12 통합 앱: 대시보드와 자동 계정 전환
+## 다운로드
+
+누르면 바로 받아집니다. 로그인이나 압축 해제는 필요 없습니다.
+
+| 내 컴퓨터 | 바로 받기 |
+|---|---|
+| **Mac** — Apple Silicon (M1 이후) | **[DMG 받기](https://github.com/73510/ai-usage-dash/releases/download/preview/AIUsageDash-macos-arm64.dmg)** |
+| **Mac** — Intel | **[DMG 받기](https://github.com/73510/ai-usage-dash/releases/download/preview/AIUsageDash-macos-intel.dmg)** |
+| **Windows** — 대부분의 PC (Intel/AMD) | **[설치 파일 받기](https://github.com/73510/ai-usage-dash/releases/download/preview/AIUsageDash-windows-x64-Setup.exe)** |
+| **Windows** — ARM64 | **[설치 파일 받기](https://github.com/73510/ai-usage-dash/releases/download/preview/AIUsageDash-windows-arm64-Setup.exe)** |
+
+서명이 없는 프리뷰라 처음 열 때 경고가 나옵니다. 여는 방법은 [설치하기](#설치하기)에 있습니다.
+
+## 2.0.13 통합 앱: 대시보드와 자동 계정 전환
 
 새 통합 배포본은 대시보드·로그인 관리·30분 사용량 조회·Claude/Codex 라우터를 함께 포함합니다.
 **자동 계정 전환**에서 사용할 확장을 연결하고 IDE를 한 번 새로고침하면 됩니다.
@@ -9,7 +22,7 @@
 
 Windows는 아키텍처별 **Setup.exe**, macOS는 **DMG**입니다.
 사용법과 통합 빌드는 [통합 앱 안내](packaging/suite/README.md)를 참고하세요.
-2.0.12 프리뷰의 검수 기록은 아직 없습니다. 직전 [2.0.3 검수 기록](docs/verification-2.0.3.md)에 실행 환경과 미검증 범위를 기록했습니다. 현재 빌드는 서명·공증이 없는 프리뷰이며, Actions의 Artifacts에서 받을 수 있습니다.
+2.0.13 프리뷰의 검수 기록은 아직 없습니다. 직전 [2.0.3 검수 기록](docs/verification-2.0.3.md)에 실행 환경과 미검증 범위를 기록했습니다. 현재 빌드는 서명·공증이 없는 프리뷰입니다.
 
 ## 데스크톱 앱 (Windows · macOS)
 
@@ -24,18 +37,18 @@ Python이나 Git은 필요 없다. 앱에 Python 런타임이 들어 있다.
 사용하려는 서비스의 **Claude Code / Codex CLI**만 미리 설치해 둔다 — 로그인과 한도 조회에 쓴다.
 Codex는 PATH뿐 아니라 VS Code/Cursor의 ChatGPT 확장에 포함된 실행 파일도 찾는다.
 
-프리뷰는 [검증된 Actions 실행](https://github.com/SNU-Formula/ai-usage-dash/actions/runs/41764268560)의 Artifacts에서 OS에 맞는 파일을 받는다. 정식 서명 릴리스는 **Releases**에 게시한다.
+위 [다운로드](#다운로드) 표에서 컴퓨터에 맞는 파일을 받는다.
 
 | OS | 파일 | 설치 |
 |---|---|---|
-| Windows Intel/AMD | `AIUsageDash-<버전>-windows-x64-Setup.exe` | 설치 파일 실행 |
-| Windows ARM64 | `AIUsageDash-<버전>-windows-arm64-Setup.exe` | 설치 파일 실행 |
-| macOS Apple Silicon (M1 이후) | `AIUsageDash-<버전>-macos-arm64.dmg` | 열기 → **AI Usage Dash**를 Applications로 드래그 |
-| macOS Intel | `AIUsageDash-<버전>-macos-intel.dmg` | 위와 같음 |
+| Windows Intel/AMD | `AIUsageDash-windows-x64-Setup.exe` | 설치 파일 실행 |
+| Windows ARM64 | `AIUsageDash-windows-arm64-Setup.exe` | 설치 파일 실행 |
+| macOS Apple Silicon (M1 이후) | `AIUsageDash-macos-arm64.dmg` | 열기 → **AI Usage Dash**를 Applications로 드래그 |
+| macOS Intel | `AIUsageDash-macos-intel.dmg` | 위와 같음 |
 
 **Windows**: 관리자 권한 없이 `%LOCALAPPDATA%\Programs\AIUsageDash`에 설치되고, 바탕화면·시작 메뉴
 바로가기와 설치된 앱 목록에 등록된 뒤 앱이 열린다. 기본 설치된 Microsoft Edge의 독립 앱 창을 사용한다.
-프리뷰 설치 파일에는 신뢰된 게시자 서명이 없다.
+프리뷰 설치 파일에는 신뢰된 게시자 서명이 없어 SmartScreen 경고가 나오면 **추가 정보 → 실행**을 누른다.
 
 **macOS**: 코드 서명이 없는 빌드라 처음 열 때 "확인할 수 없음" 경고가 나온다. **완료**를 누르고
 **시스템 설정 → 개인정보 보호 및 보안** 아래쪽의 **그래도 열기**를 누르면 이후로는 바로 열린다.
@@ -89,7 +102,7 @@ UI 검사는 개발 환경에 Playwright를 설치한 뒤 `python tests/ui_smoke
 ### 릴리스 만들기 (관리자용)
 
 `.github/workflows/release.yml`은 Windows x64·ARM64 Setup.exe와 macOS Apple Silicon·Intel DMG를 빌드한다.
-수동 실행은 프리뷰 파일을 Artifacts에 보관한다. `v<버전>` 태그 배포는 인증서·신뢰된 서명·Apple 공증 검증과
+`main`에서 전체(`all`)를 수동 실행하면 네 파일을 모두 확인한 뒤 `preview` 프리릴리스의 파일을 교체한다. 위 다운로드 링크는 항상 이 파일을 가리킨다. `v<버전>` 태그 배포는 인증서·신뢰된 서명·Apple 공증 검증과
 네 환경의 패키지 검사를 통과해야 Releases에 게시한다. 현재 프리뷰를 정식 서명 릴리스로 간주하지 않는다.
 
 ## 스크립트로 실행

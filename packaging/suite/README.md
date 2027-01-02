@@ -5,10 +5,10 @@
 
 ## 설치
 
-- Windows Intel/AMD: `AIUsageDash-2.0.12-windows-x64-Setup.exe`
-- Windows ARM64: `AIUsageDash-2.0.12-windows-arm64-Setup.exe`
-- macOS Apple Silicon: `AIUsageDash-2.0.12-macos-arm64.dmg` → 앱을 Applications로 드래그
-- macOS Intel: `AIUsageDash-2.0.12-macos-intel.dmg`
+- Windows Intel/AMD: `AIUsageDash-2.0.13-windows-x64-Setup.exe`
+- Windows ARM64: `AIUsageDash-2.0.13-windows-arm64-Setup.exe`
+- macOS Apple Silicon: `AIUsageDash-2.0.13-macos-arm64.dmg` → 앱을 Applications로 드래그
+- macOS Intel: `AIUsageDash-2.0.13-macos-intel.dmg`
 
 Windows는 관리자 권한·Python·Node 별도 설치가 필요 없습니다. 기본 설치된 Microsoft Edge를
 독립 앱 창으로 사용합니다. macOS는 기존 WebKit 기반 앱 창을 유지합니다.
@@ -128,3 +128,5 @@ Codex는 설치된 VS Code/Cursor 확장의 실행 파일도 탐색합니다. WS
 2.0.12는 상주 메모리를 줄입니다. macOS에서는 게이트웨이 감시에 앱을 한 번 더 띄우지 않고, 게이트웨이에는 메모리 목표치 80MiB를 적용합니다(`GOMEMLIMIT` 환경 변수로 변경).
 
 2.0.11은 조회할 때마다 대화 기록 전체를 다시 읽던 것을 고쳐, 지난 조회 뒤에 추가된 줄만 읽습니다. 업데이트 후 첫 조회만 전체를 한 번 읽습니다. 데이터 폴더의 `log-cache`에는 집계용 수치와 식별자만 저장하고 대화 내용은 저장하지 않습니다.
+
+2.0.13은 설치 파일을 로그인 없이 바로 받을 수 있게 프리뷰 릴리스에 올리고, 새 버전 알림도 그 페이지로 연결합니다.

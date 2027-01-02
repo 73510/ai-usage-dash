@@ -45,3 +45,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "AI Usage Dash $GITHUB_REF_NAME" --notes-file packaging/release-notes.md
+
+  # Unsigned builds get a prerelease with fixed file names, so the README links never change.
+  preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.scope == 'all'
+    needs: packages
+    runs-on: ubuntu-latest
+    concurrency: preview-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Verify the set and drop the version from file names
+        shell: bash
+        run: |
+          version="$(python3 -c 'from aiusage.version import VERSION; print(VERSION)')"
+          mkdir preview
+          for kind in windows-x64-Setup.exe windows-arm64-Setup.exe macos-arm64.dmg macos-intel.dmg; do
+            (cd out && sha256sum -c "AIUsageDash-$version-$kind.sha256")
+            cp "out/AIUsageDash-$version-$kind" "preview/AIUsageDash-$kind"
+            (cd preview && sha256sum "AIUsageDash-$kind" > "AIUsageDash-$kind.sha256")
+          done
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Publish preview
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="AI Usage Dash $VERSION (프리뷰)"
+          if gh release view preview >/dev/null 2>&1; then
+            gh release upload preview preview/* --clobber
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/preview" -f sha="$GITHUB_SHA" -F force=true
+            gh release edit preview --prerelease --title "$title" --notes-file packaging/preview-notes.md
+          else
+            gh release create preview preview/* --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file packaging/preview-notes.md
+          fi
